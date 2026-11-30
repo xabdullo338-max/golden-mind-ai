@@ -28,6 +28,7 @@ data class OrderResult(val status: String, val symbol: String, val side: String,
 data class MarketTickInfo(val symbol: String, val price: Double, val bid: Double?, val ask: Double?, val spreadPct: Double?, val volume: Double?, val timestamp: String)
 data class RiskSnapshotInfo(val equity: Double, val cash: Double, val realizedPnl: Double, val unrealizedPnl: Double, val dailyLossPct: Double, val openPositions: Int)
 data class OrderHistoryInfo(val clientOrderId: String, val status: String, val symbol: String, val side: String?, val quantity: Double, val price: Double?)
+data class BotStatusInfo(val enabled: Boolean, val runnerActive: Boolean, val tradingMode: String, val accountConfirmed: Boolean, val killSwitch: Boolean)
 
 class SecureTokenStore(context: Context) {
     private val prefs = context.getSharedPreferences("gmai_secure", Context.MODE_PRIVATE)
@@ -274,7 +275,30 @@ class GoldenMindApi(
         )
     }
 
+    fun botStatus(): BotStatusInfo {
+        val json = JSONObject(request("/bot/status"))
+        return BotStatusInfo(
+            json.optBoolean("enabled"),
+            json.optBoolean("runner_active"),
+            json.optString("trading_mode"),
+            json.optBoolean("account_confirmed"),
+            json.optBoolean("kill_switch")
+        )
+    }
+
+    fun startBot() {
+        request("/bot/start", "POST", "{}")
+    }
+
+    fun stopBot() {
+        request("/bot/stop", "POST", "{}")
+    }
+
     fun emergencyStop() {
         request("/kill-switch/stop", "POST", "{}")
+    }
+
+    fun resetKillSwitch() {
+        request("/kill-switch/reset", "POST", "{}")
     }
 }
