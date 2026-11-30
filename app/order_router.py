@@ -160,6 +160,10 @@ class OrderRouter:
                 # TESTNET/DEMO/PAPER are allowed by the normal gate. LIVE
                 # additionally requires the explicit server-side feature flag.
                 live_enabled=(not live) or self.execution_gate.live_trading_enabled,
+                # LIVE requires the second, independent authorization gate too.
+                live_authorized=(
+                    (not live) or self.execution_gate.live_trading_authorized
+                ),
             )
 
         if self.risk_engine is not None:
