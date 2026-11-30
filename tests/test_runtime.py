@@ -94,3 +94,12 @@ def test_live_runtime_rejects_testnet_endpoint():
     )
     with pytest.raises(ValueError, match="cannot use Binance Spot Testnet"):
         settings.validate_binance_runtime()
+
+
+def test_scalping_target_cannot_exceed_hard_limit():
+    settings = Settings(
+        scalping_target_trades_per_hour=101,
+        scalping_max_trades_per_hour=100,
+    )
+    with pytest.raises(ValueError, match="cannot exceed"):
+        settings.validate_binance_runtime()
