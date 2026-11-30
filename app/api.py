@@ -85,6 +85,7 @@ runtime = None
 strategy_task = None
 reconciliation_task = None
 strategy_engine = AdaptiveEnsembleStrategy()
+strategy_runner: LiveStrategyRunner | None = None
 
 
 async def _reconciliation_loop() -> None:
@@ -105,7 +106,7 @@ async def _reconciliation_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global runtime, strategy_task, reconciliation_task
+    global runtime, strategy_task, reconciliation_task, strategy_runner
     if settings.trading_mode.upper() in {"PAPER", "TESTNET", "LIVE"}:
         runtime = build_binance_runtime(
             settings, accounts, portfolio_state, event_bus, journal,
@@ -114,8 +115,8 @@ async def lifespan(_app: FastAPI):
         )
         await start_binance_runtime(runtime)
         reconciliation_task = asyncio.create_task(_reconciliation_loop())
-        if settings.live_trading_enabled and runtime.adapter.account.mode == "LIVE":
-            runner = LiveStrategyRunner(
+        if runtime.adapter.account.mode in {"TESTNET", "LIVE"}:
+            strategy_runner = LiveStrategyRunner(
                 settings=settings,
                 accounts=accounts,
                 router=order_router,
@@ -124,8 +125,10 @@ async def lifespan(_app: FastAPI):
                 market_data=market_data,
                 strategy=AdaptiveEnsembleStrategy(),
             )
-            strategy_task = asyncio.create_task(runner.run_forever())
+            strategy_task = asyncio.create_task(strategy_runner.run_forever())
     yield
+    if strategy_runner is not None:
+        strategy_runner.enabled = False
     if strategy_task is not None:
         strategy_task.cancel()
         try:
@@ -412,6 +415,52 @@ async def events_socket(websocket: WebSocket):
         pass
     finally:
         event_bus.unsubscribe(queue)
+
+@app.get("/bot/status")
+async def bot_status(_: dict = Depends(require_scope("read"))):
+    managed = accounts.accounts.get(settings.binance_account_id)
+    state = portfolio_state.get(settings.binance_account_id)
+    return {
+        "enabled": bool(strategy_runner and strategy_runner.enabled),
+        "runner_active": strategy_task is not None and not strategy_task.done(),
+        "trading_mode": managed.adapter.account.mode if managed else settings.trading_mode.upper(),
+        "account_confirmed": bool(state and state.confirmed),
+        "kill_switch": kill_switch.global_enabled,
+    }
+
+
+@app.post("/bot/start")
+async def bot_start(_: dict = Depends(require_scope("admin"))):
+    if strategy_runner is None:
+        raise HTTPException(status_code=503, detail="Strategy runner is unavailable")
+    managed = accounts.accounts.get(settings.binance_account_id)
+    if managed is None:
+        raise HTTPException(status_code=404, detail="Binance account is not registered")
+    mode = managed.adapter.account.mode.upper()
+    if mode == "LIVE" and not settings.live_trading_enabled:
+        raise HTTPException(status_code=403, detail="LIVE trading is disabled")
+    if mode not in {"TESTNET", "LIVE"}:
+        raise HTTPException(status_code=400, detail=f"Bot cannot start in {mode} mode")
+    state = portfolio_state.get(settings.binance_account_id)
+    if state is None or not state.confirmed:
+        raise HTTPException(status_code=409, detail="Broker state is not reconciled; bot remains stopped")
+    if kill_switch.global_enabled:
+        raise HTTPException(status_code=409, detail="Global kill switch is active; reset it before starting the bot")
+    strategy_runner.enabled = True
+    return {
+        "status": "started",
+        "enabled": True,
+        "trading_mode": mode,
+        "account_confirmed": True,
+    }
+
+
+@app.post("/bot/stop")
+async def bot_stop(_: dict = Depends(require_scope("admin"))):
+    if strategy_runner is not None:
+        strategy_runner.enabled = False
+    return {"status": "stopped", "enabled": False}
+
 
 @app.post("/kill-switch/stop")
 async def stop(_: dict = Depends(require_scope("admin"))):
