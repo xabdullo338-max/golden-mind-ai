@@ -142,6 +142,8 @@ class LiveStrategyRunner:
             # it does not force the strategy to reach the configured target.
             rate_decision = self.trade_limiter.check()
             if not rate_decision.allowed:
+                # Do not execute an old signal after the rolling limit clears.
+                self.last_candles[symbol] = candle_timestamp
                 continue
 
             if decision.signal == Signal.BUY and held <= 1e-12:
