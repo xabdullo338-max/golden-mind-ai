@@ -89,3 +89,63 @@ def test_signed_query_applies_server_clock_offset():
     query = signed.split("&signature=", 1)[0]
     assert "symbol=BTCUSDT" in query
     assert "timestamp=" in query
+
+
+@pytest.mark.asyncio
+async def test_get_account_trades_includes_symbols_from_open_orders(monkeypatch):
+    adapter = BinanceAdapter(
+        "BINANCE-TEST",
+        "key",
+        "secret",
+        mode="TESTNET",
+        reconciliation_symbols=("BTCUSDT",),
+    )
+    calls = []
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path, params))
+        if path == "/api/v3/openOrders":
+            return [{"symbol": "ADAUSDT", "status": "NEW", "clientOrderId": "ada-1"}]
+        if path == "/api/v3/myTrades":
+            return [{
+                "id": 7,
+                "clientOrderId": "ada-1",
+                "orderId": 99,
+                "isBuyer": True,
+                "qty": "1",
+                "price": "0.5",
+                "time": 123,
+            }]
+        return []
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    trades = await adapter.get_account_trades()
+
+    symbols = [c[2]["symbol"] for c in calls if c[1] == "/api/v3/myTrades"]
+    assert symbols == ["ADAUSDT", "BTCUSDT"]
+    assert trades[0]["clientOrderId"] == "ada-1"
+
+
+@pytest.mark.asyncio
+async def test_get_request_retries_transient_server_error(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", mode="TESTNET")
+    responses = iter([
+        type("Response", (), {
+            "status_code": 503,
+            "headers": {},
+            "text": "temporary outage",
+        })(),
+        type("Response", (), {
+            "status_code": 200,
+            "headers": {},
+            "text": "{}",
+            "json": lambda self: {"ok": True},
+        })(),
+    ])
+
+    async def fake_request(*args, **kwargs):
+        return next(responses)
+
+    monkeypatch.setattr("app.brokers.binance.httpx.AsyncClient.request", fake_request)
+    monkeypatch.setattr("app.brokers.binance.asyncio.sleep", lambda *_args: __import__("asyncio").sleep(0))
+    assert await adapter.ping() is True
