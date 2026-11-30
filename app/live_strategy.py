@@ -34,6 +34,7 @@ class LiveStrategyRunner:
     market_data: MarketDataStore
     strategy: AdaptiveEnsembleStrategy
     last_candles: dict[str, int] | None = None
+    enabled: bool = False
 
     def __post_init__(self) -> None:
         if self.last_candles is None:
@@ -42,9 +43,9 @@ class LiveStrategyRunner:
     async def run_forever(self) -> None:
         account_id = self.settings.binance_account_id
         managed = self.accounts.accounts.get(account_id)
-        if managed is None or managed.adapter.account.mode != "LIVE":
-            raise RuntimeError("live strategy requires a LIVE Binance account")
-        if not self.settings.live_trading_enabled:
+        if managed is None or managed.adapter.account.mode not in {"TESTNET", "LIVE"}:
+            raise RuntimeError("strategy requires a TESTNET or LIVE Binance account")
+        if managed.adapter.account.mode == "LIVE" and not self.settings.live_trading_enabled:
             raise RuntimeError("live strategy is disabled")
 
         adapter = managed.adapter
@@ -52,6 +53,9 @@ class LiveStrategyRunner:
             raise RuntimeError("live strategy requires BinanceAdapter")
 
         while True:
+            if not self.enabled:
+                await asyncio.sleep(1)
+                continue
             try:
                 await self.step(adapter, account_id)
             except asyncio.CancelledError:
