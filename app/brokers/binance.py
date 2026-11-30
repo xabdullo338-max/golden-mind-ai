@@ -429,9 +429,19 @@ class BinanceAdapter(BrokerAdapter):
         }
         if client_order_id:
             params["listClientOrderId"] = client_order_id
-        return await self._request(
+        result = await self._request(
             "POST", "/api/v3/orderList/oco", signed=True, params=params
         )
+        # Do not treat a syntactically successful HTTP response as protected
+        # until Binance confirms that an actual OCO order-list was created.
+        order_list_id = result.get("orderListId") if isinstance(result, dict) else None
+        contingency = str(result.get("contingencyType") or "").upper() if isinstance(result, dict) else ""
+        status = str(result.get("listStatusType") or "").upper() if isinstance(result, dict) else ""
+        if order_list_id in (None, "", -1) or (contingency and contingency != "OCO"):
+            raise BinanceAPIError("Binance did not confirm protective OCO creation")
+        if status and status not in {"EXEC_STARTED", "EXECUTING", "ALL_DONE"}:
+            raise BinanceAPIError(f"Binance protective OCO entered unexpected status: {status}")
+        return result
 
     async def cancel_order(self, symbol: str, order_id: str):
         if self.account.mode == "PAPER":
