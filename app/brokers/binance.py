@@ -10,6 +10,7 @@ import httpx
 from .base import BrokerAdapter, BrokerAccount
 from ..market_data import MarketTick
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_DOWN
 
 class BinanceAPIError(RuntimeError):
     pass
@@ -29,6 +30,7 @@ class BinanceAdapter(BrokerAdapter):
         self._paper_cash = float(initial_quote_balance)
         self._paper_positions: dict[str, float] = {}
         self._paper_orders: dict[str, dict[str, Any]] = {}
+        self._symbol_filters_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _signed_query(self, params: dict[str, Any]) -> str:
         if not self.api_secret:
@@ -42,8 +44,8 @@ class BinanceAdapter(BrokerAdapter):
 
     async def _request(self, method: str, path: str, *, signed: bool = False,
                        params: dict[str, Any] | None = None):
-        if not self.api_key:
-            raise BinanceAPIError("API key is required for Binance broker mode")
+        if signed and not self.api_key:
+            raise BinanceAPIError("API key is required for authenticated Binance mode")
         params = params or {}
         headers = {"X-MBX-APIKEY": self.api_key}
         url = f"{self.base_url}{path}"
@@ -69,6 +71,48 @@ class BinanceAdapter(BrokerAdapter):
     async def ping(self) -> bool:
         await self._request("GET", "/api/v3/ping")
         return True
+
+    async def get_symbol_filters(self, symbol: str) -> dict[str, Any]:
+        symbol = symbol.upper()
+        now = time.monotonic()
+        cached = self._symbol_filters_cache.get(symbol)
+        if cached and now - cached[0] < 300:
+            return cached[1]
+        info = await self._request("GET", "/api/v3/exchangeInfo", params={"symbol": symbol})
+        symbols = info.get("symbols") or []
+        if not symbols:
+            raise BinanceAPIError(f"Binance symbol not found: {symbol}")
+        filters = {str(item.get("filterType")): item for item in symbols[0].get("filters", [])}
+        self._symbol_filters_cache[symbol] = (now, filters)
+        return filters
+
+    async def normalize_order_quantity(self, symbol: str, quantity: float, price: float | None = None) -> float:
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        if self.account.mode == "PAPER":
+            return float(quantity)
+        filters = await self.get_symbol_filters(symbol)
+        lot = filters.get("LOT_SIZE") or filters.get("MARKET_LOT_SIZE")
+        if lot:
+            step = Decimal(str(lot.get("stepSize", "0")))
+            minimum = Decimal(str(lot.get("minQty", "0")))
+            maximum = Decimal(str(lot.get("maxQty", "0")))
+            q = Decimal(str(quantity))
+            if step > 0:
+                q = (q / step).to_integral_value(rounding=ROUND_DOWN) * step
+            if minimum > 0 and q < minimum:
+                raise BinanceAPIError(f"Order quantity {quantity} is below Binance minQty {minimum} for {symbol}")
+            if maximum > 0 and q > maximum:
+                raise BinanceAPIError(f"Order quantity {quantity} exceeds Binance maxQty {maximum} for {symbol}")
+            quantity = float(q)
+        notional_filter = filters.get("MIN_NOTIONAL") or filters.get("NOTIONAL")
+        if notional_filter and price is not None:
+            min_notional = Decimal(str(notional_filter.get("minNotional", "0")))
+            if min_notional > 0 and Decimal(str(quantity)) * Decimal(str(price)) < min_notional:
+                raise BinanceAPIError(
+                    f"Order notional is below Binance minimum {min_notional} USDT for {symbol}"
+                )
+        return quantity
 
     async def get_server_time(self) -> int:
         return int((await self._request("GET", "/api/v3/time"))["serverTime"])
@@ -231,6 +275,8 @@ class BinanceAdapter(BrokerAdapter):
 
         if not self._execution_allowed():
             raise BinanceAPIError("Execution is disabled for this account mode")
+        reference_price = kwargs.get("price") or kwargs.get("limit_price")
+        quantity = await self.normalize_order_quantity(symbol, quantity, price=reference_price)
         params = {"symbol": symbol, "side": side, "type": order_type, "quantity": quantity}
         if client_id:
             params["newClientOrderId"] = client_id
