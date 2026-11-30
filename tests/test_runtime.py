@@ -56,3 +56,41 @@ async def test_testnet_without_credentials_stays_unconfirmed(tmp_path):
     await start_binance_runtime(runtime)
 
     assert state.is_confirmed("BINANCE-01") is False
+
+
+def test_live_runtime_requires_explicit_authorization():
+    settings = Settings(
+        trading_mode="LIVE",
+        live_trading_enabled=True,
+        live_trading_authorized=False,
+        binance_base_url="https://api.binance.com",
+        binance_api_key="test-key",
+        binance_api_secret="test-secret",
+    )
+    with pytest.raises(ValueError, match="live_trading_authorized"):
+        settings.validate_binance_runtime()
+
+
+def test_live_runtime_accepts_both_explicit_gates():
+    settings = Settings(
+        trading_mode="LIVE",
+        live_trading_enabled=True,
+        live_trading_authorized=True,
+        binance_base_url="https://api.binance.com",
+        binance_api_key="test-key",
+        binance_api_secret="test-secret",
+    )
+    settings.validate_binance_runtime()
+
+
+def test_live_runtime_rejects_testnet_endpoint():
+    settings = Settings(
+        trading_mode="LIVE",
+        live_trading_enabled=True,
+        live_trading_authorized=True,
+        binance_base_url="https://testnet.binance.vision",
+        binance_api_key="test-key",
+        binance_api_secret="test-secret",
+    )
+    with pytest.raises(ValueError, match="cannot use Binance Spot Testnet"):
+        settings.validate_binance_runtime()
