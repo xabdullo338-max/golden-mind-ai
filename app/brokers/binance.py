@@ -54,7 +54,7 @@ class BinanceAdapter(BrokerAdapter):
         params = params or {}
         headers = {"X-MBX-APIKEY": self.api_key}
         retryable = method.upper() == "GET"
-        max_attempts = 3 if retryable else 1
+        max_attempts = 3 if retryable else (2 if signed else 1)
 
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             for attempt in range(max_attempts):
@@ -68,7 +68,7 @@ class BinanceAdapter(BrokerAdapter):
                 try:
                     response = await client.request(method, url, headers=headers)
                 except (httpx.TimeoutException, httpx.NetworkError) as exc:
-                    if attempt + 1 >= max_attempts:
+                    if not retryable or attempt + 1 >= max_attempts:
                         raise BinanceAPIError(f"Binance network error: {type(exc).__name__}") from exc
                     await asyncio.sleep(0.25 * (2 ** attempt))
                     continue
