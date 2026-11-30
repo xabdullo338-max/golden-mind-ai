@@ -38,6 +38,8 @@ class LiveStrategyRunner:
     strategy: AdaptiveEnsembleStrategy
     last_candles: dict[str, int] | None = None
     enabled: bool = False
+    trade_limiter: TradeRateLimiter | None = None
+    scalping_filter: ScalpingFilter | None = None
 
     def __post_init__(self) -> None:
         if self.last_candles is None:
