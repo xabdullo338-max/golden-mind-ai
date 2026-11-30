@@ -22,6 +22,7 @@ from .risk_engine import RiskEngine
 from .risk_snapshot import RiskSnapshotProvider
 from .position_engine import PositionEngine
 from .pending_orders import PendingOrderStore
+from .circuit_breaker import CircuitBreaker
 from .runtime import build_binance_runtime, start_binance_runtime, stop_binance_runtime
 from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
@@ -56,6 +57,8 @@ risk_engine = RiskEngine(
     max_consecutive_losses=settings.max_consecutive_losses,
 )
 
+execution_circuit = CircuitBreaker(failure_threshold=3, reset_after_seconds=60.0)
+
 risk_snapshot_provider = RiskSnapshotProvider(
     daily_risk_store=DailyRiskStateStore(data_path("golden_mind_risk.db")),
     positions=positions,
@@ -80,6 +83,7 @@ order_router = OrderRouter(
     market_data_store=market_data,
     emergency=emergency,
     pending_orders=pending_orders,
+    circuit_breaker=execution_circuit,
 )
 
 runtime = None
