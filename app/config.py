@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     binance_base_url: str = "https://testnet.binance.vision"
 
     def validate_binance_runtime(self) -> None:
+        if self.scalping_target_trades_per_hour > self.scalping_max_trades_per_hour:
+            raise ValueError(
+                "scalping_target_trades_per_hour cannot exceed scalping_max_trades_per_hour"
+            )
         mode = self.trading_mode.upper()
         base = self.binance_base_url.rstrip("/").lower()
         if mode == "TESTNET" and "testnet.binance.vision" not in base:
