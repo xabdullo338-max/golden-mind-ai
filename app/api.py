@@ -167,6 +167,7 @@ async def health():
         "trading_mode": settings.trading_mode.upper(),
         "live_enabled": execution_gate.live_trading_enabled,
         "accounts": len(accounts.accounts),
+        "bot_worker_enabled": settings.run_trading_worker,
         "bot_enabled": bool(strategy_runner and strategy_runner.enabled),
         "bot_runner_active": bool(strategy_task is not None and not strategy_task.done()),
         "account_confirmed": bool(
