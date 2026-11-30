@@ -271,6 +271,17 @@ class BinanceAdapter(BrokerAdapter):
                 })
         return executions
 
+    async def get_protective_order_lists(self) -> list[dict[str, Any]] | None:
+        """Return Binance OCO order-lists that are currently active/open."""
+        if self.account.mode == "PAPER":
+            return []
+        if not self._execution_allowed():
+            return None
+        result = await self._request(
+            "GET", "/api/v3/openOrderList", signed=True, params={}
+        )
+        return result if isinstance(result, list) else []
+
     async def get_trade_history(self, symbol: str, limit: int = 1000) -> list[dict[str, Any]]:
         if self.account.mode == "PAPER":
             return [
