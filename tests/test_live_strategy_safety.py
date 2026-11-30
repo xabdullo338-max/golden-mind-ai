@@ -99,6 +99,7 @@ def build_runner():
             allowed_symbols="BTCUSDT",
             binance_account_id="A",
             binance_base_url="https://testnet.binance.vision",
+            scalping_max_spread_pct=0.2,
         ),
         accounts=accounts,
         router=router,
@@ -148,7 +149,8 @@ async def test_filled_buy_establishes_protective_oco():
     state.reconcile("A", "BINANCE", {"USDT": 1000.0}, [])
     runner = LiveStrategyRunner(
         settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
-                          binance_account_id="A", binance_base_url="https://testnet.binance.vision"),
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision",
+                          scalping_max_spread_pct=0.2),
         accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
         risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
         strategy=BuyStrategy(),
