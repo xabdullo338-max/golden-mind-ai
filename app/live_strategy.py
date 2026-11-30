@@ -47,18 +47,12 @@ class LiveStrategyRunner:
             raise RuntimeError("strategy requires a TESTNET or LIVE Binance account")
         if managed.adapter.account.mode == "LIVE" and not self.settings.live_trading_enabled:
             raise RuntimeError("live strategy is disabled")
-        if not self.settings.scalping_enabled:
-            # Keep the worker alive, but never submit strategy orders while
-            # scalping is explicitly disabled.
-            while not self.settings.scalping_enabled:
-                await asyncio.sleep(1)
-
         adapter = managed.adapter
         if not isinstance(adapter, BinanceAdapter):
             raise RuntimeError("live strategy requires BinanceAdapter")
 
         while True:
-            if not self.enabled:
+            if not self.enabled or not self.settings.scalping_enabled:
                 await asyncio.sleep(1)
                 continue
             try:
