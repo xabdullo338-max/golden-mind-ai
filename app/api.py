@@ -181,6 +181,7 @@ async def health():
             and portfolio_state.get(settings.binance_account_id).confirmed
         ),
         "kill_switch": kill_switch.global_enabled,
+        "execution_circuit": execution_circuit.snapshot(),
     }
 
 
@@ -489,4 +490,5 @@ async def stop(_: dict = Depends(require_scope("admin"))):
 @app.post("/kill-switch/reset")
 async def reset(_: dict = Depends(require_scope("admin"))):
     kill_switch.resume()
-    return {"status": "reset"}
+    execution_circuit.reset()
+    return {"status": "reset", "execution_circuit": execution_circuit.snapshot()}
