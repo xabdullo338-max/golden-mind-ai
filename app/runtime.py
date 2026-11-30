@@ -52,6 +52,8 @@ def build_binance_runtime(
     mode = settings.trading_mode.upper()
     if mode not in {"PAPER", "TESTNET", "DEMO", "LIVE"}:
         raise ValueError(f"Unsupported trading mode: {mode}")
+    if hasattr(settings, "validate_binance_runtime"):
+        settings.validate_binance_runtime()
 
     adapter = BinanceAdapter(
         account_id=settings.binance_account_id,
