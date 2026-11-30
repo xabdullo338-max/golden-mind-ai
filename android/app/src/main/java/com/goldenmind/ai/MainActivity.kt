@@ -248,6 +248,8 @@ fun DashboardScreen(health: ApiHealth?, accounts: List<AccountInfo>, market: Mar
                     Spacer(Modifier.height(14.dp))
                     StatusLine("Mode", health?.tradingMode ?: "TESTNET", Amber)
                     StatusLine("Connected accounts", (health?.accounts ?: accounts.size).toString(), Green)
+                    StatusLine("Bot", if (health?.botEnabled == true) "RUNNING" else "STOPPED", if (health?.botEnabled == true) Green else Muted)
+                    StatusLine("Broker state", if (health?.accountConfirmed == true) "RECONCILED" else "UNCONFIRMED", if (health?.accountConfirmed == true) Green else Amber)
                 }
             }
         }
@@ -259,7 +261,7 @@ fun DashboardScreen(health: ApiHealth?, accounts: List<AccountInfo>, market: Mar
                     StatusLine("Execution mode", health?.tradingMode ?: "UNKNOWN", Amber)
                     StatusLine("Broker connections", if (accounts.isEmpty()) "None" else accounts.size.toString() + " connected", Green)
                     StatusLine("Broker secrets", "Server-side only", Blue)
-                    StatusLine("Kill switch", "Available in Risk", Blue)
+                    StatusLine("Kill switch", if (health?.killSwitch == true) "ACTIVE" else "READY", if (health?.killSwitch == true) Red else Green)
                 }
             }
         }
