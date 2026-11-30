@@ -74,6 +74,9 @@ class BinanceAdapter(BrokerAdapter):
             return os.getenv("GMAI_LIVE_TRADING", "false").lower() in {"1", "true", "yes"}
         return False
 
+    async def close(self) -> None:
+        return None
+
     async def ping(self) -> bool:
         await self._request("GET", "/api/v3/ping")
         return True
