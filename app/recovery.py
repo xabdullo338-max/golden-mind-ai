@@ -132,6 +132,21 @@ class BrokerRecovery:
                         False,
                         reason,
                     )
+            protective_lists = await adapter.get_protective_order_lists()
+            if protective_lists is not None:
+                protection_ok, protection_reason = self._validate_protective_oco_state(
+                    positions, protective_lists
+                )
+                if not protection_ok:
+                    reason = protection_reason
+                    self.portfolio_state.mark_unconfirmed(account_id, adapter.account.broker)
+                    if self.emergency is not None:
+                        await self.emergency.freeze_account(account_id, reason)
+                    self._phase[account_id] = RecoveryPhase.FAILED
+                    return RecoveryResult(
+                        account_id, balances, positions, open_orders, False, reason,
+                        executions or [],
+                    )
             self.portfolio_state.reconcile(
                 account_id=account_id,
                 broker=adapter.account.broker,
@@ -175,6 +190,50 @@ class BrokerRecovery:
                     flush_deferred=recovery_confirmed
                 )
 
+    @staticmethod
+    def _validate_protective_oco_state(
+        positions: list[dict[str, Any]],
+        protective_lists: list[dict[str, Any]],
+    ) -> tuple[bool, str]:
+        """Ensure every positive Spot position has an active GMAI OCO pair."""
+        active_by_symbol: dict[str, list[dict[str, Any]]] = {}
+        for item in protective_lists:
+            status = str(item.get("listStatusType") or "").upper()
+            if status not in {"EXEC_STARTED", "EXECUTING"}:
+                continue
+            orders = item.get("orders") or item.get("orderReports") or []
+            symbols = {str(o.get("symbol") or "").upper() for o in orders}
+            sell_legs = [o for o in orders if str(o.get("side") or "").upper() == "SELL"]
+            for symbol in symbols:
+                if symbol:
+                    active_by_symbol.setdefault(symbol, []).append({"list": item, "legs": sell_legs})
+        for position in positions:
+            asset = str(position.get("asset") or "").upper()
+            qty = float(position.get("quantity", 0.0) or 0.0)
+            if not asset or qty <= 0:
+                continue
+            symbol = f"{asset}USDT"
+            valid = False
+            for candidate in active_by_symbol.get(symbol, []):
+                legs = candidate["legs"]
+                if len(legs) < 2:
+                    continue
+                has_tp = any(
+                    str(leg.get("type") or "").upper() in {"LIMIT", "LIMIT_MAKER"}
+                    and float(leg.get("origQty", leg.get("quantity", 0.0)) or 0.0) >= qty * (1 - 1e-6)
+                    for leg in legs
+                )
+                has_sl = any(
+                    str(leg.get("type") or "").upper() in {"STOP_LOSS", "STOP_LOSS_LIMIT"}
+                    and float(leg.get("origQty", leg.get("quantity", 0.0)) or 0.0) >= qty * (1 - 1e-6)
+                    for leg in legs
+                )
+                if has_tp and has_sl:
+                    valid = True
+                    break
+            if not valid:
+                return False, f"active protective OCO missing for {symbol}"
+        return True, ""
     @staticmethod
     def _validate_order_executions(
         orders: list[dict[str, Any]],
