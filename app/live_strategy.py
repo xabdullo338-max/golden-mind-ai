@@ -140,7 +140,41 @@ class LiveStrategyRunner:
                         "confidence": decision.confidence,
                     },
                 )
-                await self.router.route(account_id, order)
+                result = await self.router.route(account_id, order)
+                executed_qty = float(result.get("executedQty") or result.get("executed_qty") or 0.0)
+                status = str(result.get("status") or "").upper()
+                if executed_qty > 0 and status == "FILLED":
+                    target = decision.take_profit_price
+                    if target is None:
+                        raise RuntimeError("filled BUY has no take-profit price")
+                    if not hasattr(adapter, "place_protective_oco"):
+                        raise RuntimeError("broker does not support protective exits")
+                    try:
+                        await adapter.place_protective_oco(
+                            symbol,
+                            executed_qty,
+                            stop_price=stop,
+                            take_profit_price=target,
+                            client_order_id=f"GMAI-OCO-{symbol}-{candle_timestamp}",
+                        )
+                    except Exception as exc:
+                        if self.router.emergency is not None:
+                            await self.router.emergency.freeze_account(
+                                account_id,
+                                f"protective OCO placement failed after BUY: {exc}",
+                            )
+                        raise RuntimeError(
+                            "BUY filled but protective OCO was not established; account frozen"
+                        ) from exc
+                elif executed_qty > 0:
+                    # A partial/unknown market execution is not considered
+                    # protected until reconciliation establishes the final fill.
+                    if self.router.emergency is not None:
+                        await self.router.emergency.freeze_account(
+                            account_id,
+                            f"BUY execution status requires reconciliation: {status or 'UNKNOWN'}",
+                        )
+                    raise RuntimeError("BUY execution requires reconciliation before trading continues")
                 self.last_candles[symbol] = candle_timestamp
 
             elif decision.signal == Signal.SELL and held > 1e-12:
