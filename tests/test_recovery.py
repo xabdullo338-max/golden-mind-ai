@@ -123,3 +123,28 @@ def test_protective_oco_recovery_ignores_completed_lists():
     ok, reason = BrokerRecovery._validate_protective_oco_state(positions, completed)
     assert ok is False
     assert "BTCUSDT" in reason
+
+
+@pytest.mark.asyncio
+async def test_successful_recovery_clears_account_freeze(tmp_path):
+    accounts = AccountManager()
+    accounts.register(FakeBroker())
+    state = PortfolioStateManager()
+    journal = TradingJournal(str(tmp_path / "journal.db"))
+    from app.event_bus import EventBus
+    from app.kill_switch import KillSwitch, EmergencySafetySystem
+
+    kill_switch = KillSwitch()
+    emergency = EmergencySafetySystem(accounts, kill_switch, EventBus())
+    await emergency.freeze_account("A", "transient recovery failure")
+    assert emergency.is_frozen("A") is True
+
+    result = await BrokerRecovery(
+        accounts,
+        state,
+        journal,
+        emergency=emergency,
+    ).recover_account("A")
+
+    assert result.confirmed is True
+    assert emergency.is_frozen("A") is False
