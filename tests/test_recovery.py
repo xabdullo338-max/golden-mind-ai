@@ -82,3 +82,44 @@ def test_backoff_is_bounded():
     assert policy.delay(1) == 1
     assert policy.delay(4) == 8
     assert policy.delay(10) == 8
+
+from app.recovery import BrokerRecovery
+
+
+def test_protective_oco_recovery_requires_both_active_sell_legs():
+    positions = [{"asset": "BTC", "quantity": 0.25}]
+    active = [{
+        "listStatusType": "EXECUTING",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": "0.25"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": "0.25"},
+        ],
+    }]
+    assert BrokerRecovery._validate_protective_oco_state(positions, active) == (True, "")
+
+
+def test_protective_oco_recovery_freezes_missing_protection():
+    positions = [{"asset": "BTC", "quantity": 0.25}]
+    active = [{
+        "listStatusType": "EXECUTING",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": "0.25"},
+        ],
+    }]
+    ok, reason = BrokerRecovery._validate_protective_oco_state(positions, active)
+    assert ok is False
+    assert "BTCUSDT" in reason
+
+
+def test_protective_oco_recovery_ignores_completed_lists():
+    positions = [{"asset": "BTC", "quantity": 0.25}]
+    completed = [{
+        "listStatusType": "ALL_DONE",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": "0.25"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": "0.25"},
+        ],
+    }]
+    ok, reason = BrokerRecovery._validate_protective_oco_state(positions, completed)
+    assert ok is False
+    assert "BTCUSDT" in reason
