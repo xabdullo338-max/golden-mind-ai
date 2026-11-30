@@ -31,9 +31,9 @@ class FakeAdapter:
             })
         return rows
 
-    async def place_protective_oco(self, symbol, quantity, *, stop_price, take_profit_price, client_order_id=None):
+    async def place_protective_oco(self, symbol, quantity, *, stop_price, take_profit_price, client_order_id=None, current_price=None):
         self.oco_calls.append({"symbol": symbol, "quantity": quantity, "stop_price": stop_price,
-                               "take_profit_price": take_profit_price, "client_order_id": client_order_id})
+                               "take_profit_price": take_profit_price, "client_order_id": client_order_id, "current_price": current_price})
         if self.oco_error:
             raise RuntimeError(self.oco_error)
         return {"status": "OPEN", "orderListId": "OCO-1"}
