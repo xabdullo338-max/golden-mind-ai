@@ -141,6 +141,9 @@ class LiveStrategyRunner:
                     },
                 )
                 result = await self.router.route(account_id, order)
+                # Test/dry-run routers may return no payload. Treat that as
+                # an unfilled/unknown result rather than dereferencing None.
+                result = result or {}
                 executed_qty = float(result.get("executedQty") or result.get("executed_qty") or 0.0)
                 status = str(result.get("status") or "").upper()
                 if executed_qty > 0 and status == "FILLED":
