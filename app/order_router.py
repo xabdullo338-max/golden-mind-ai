@@ -18,6 +18,7 @@ from .market_data import MarketTick
 from .market_data_store import MarketDataStore
 from .kill_switch import EmergencySafetySystem
 from .pending_orders import PendingOrder, PendingOrderStore
+from .circuit_breaker import CircuitBreaker
 
 
 class OrderRouter:
@@ -37,6 +38,7 @@ class OrderRouter:
         market_data_store: MarketDataStore | None = None,
         emergency: EmergencySafetySystem | None = None,
         pending_orders: PendingOrderStore | None = None,
+        circuit_breaker: CircuitBreaker | None = None,
     ):
         self.accounts = accounts
         self.kill_switch = kill_switch or KillSwitch()
@@ -52,6 +54,7 @@ class OrderRouter:
         self.market_data_store = market_data_store
         self.emergency = emergency
         self.pending_orders = pending_orders
+        self.circuit_breaker = circuit_breaker or CircuitBreaker()
 
     def _daily_loss_ok(self, account_id: str, *, live: bool) -> bool:
         # Simulated/testnet execution can proceed without a live account
@@ -142,6 +145,9 @@ class OrderRouter:
 
     async def route(self, account_id: str, order: OrderRequest) -> dict[str, Any]:
         self.kill_switch.assert_allowed(account_id)
+        if not self.circuit_breaker.allow():
+            state = self.circuit_breaker.state
+            raise RuntimeError(f"execution circuit is open: {state.reason or 'broker failure'}")
         managed = self.accounts.accounts.get(account_id)
         if managed is None:
             raise RuntimeError(f"Unknown account {account_id}")
@@ -268,9 +274,11 @@ class OrderRouter:
             result = await self.accounts.order_to(account_id, order)
             if self.risk_engine is not None:
                 self.risk_engine.record_order_accepted(account_id)
+            self.circuit_breaker.record_success()
             return result
         except Exception as exc:
             self.idempotency.forget(key)
+            self.circuit_breaker.record_failure(type(exc).__name__)
             # A timeout is not equivalent to a broker rejection: the request may
             # have reached Binance and the response may simply have been lost.
             # Persist the identity so recovery can ask the broker for truth.
