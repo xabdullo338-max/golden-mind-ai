@@ -373,6 +373,7 @@ class BinanceAdapter(BrokerAdapter):
         stop_price: float,
         take_profit_price: float,
         client_order_id: str | None = None,
+        current_price: float | None = None,
     ) -> dict[str, Any]:
         """Place a SELL OCO protecting an already-held long Spot position.
 
@@ -386,6 +387,10 @@ class BinanceAdapter(BrokerAdapter):
             raise ValueError("protective prices must be positive")
         if stop_price >= take_profit_price:
             raise ValueError("stop price must be below take-profit price")
+        if current_price is not None and not (stop_price < current_price < take_profit_price):
+            raise ValueError(
+                "protective OCO prices must bracket current market price"
+            )
 
         if self.account.mode == "PAPER":
             oid = client_order_id or f"PAPER-OCO-{int(time.time()*1000)}"
@@ -409,19 +414,18 @@ class BinanceAdapter(BrokerAdapter):
         if quantity <= 0:
             raise ValueError("protective quantity is below broker minimum")
 
-        # OCO requires the profit-limit leg above stop price and the
-        # stop-limit trigger below the current market for a long exit.
-        stop_limit_price = stop_price * 0.999
+        # For a long Spot position, use a market-triggered STOP_LOSS leg.
+        # This avoids the additional stop-limit fill risk if price gaps through
+        # the stop. Binance requires the SELL OCO limit price to be above the
+        # last traded price and the stop price below it.
         params: dict[str, Any] = {
             "symbol": symbol,
             "side": "SELL",
             "quantity": quantity,
             "aboveType": "LIMIT_MAKER",
             "abovePrice": take_profit_price,
-            "belowType": "STOP_LOSS_LIMIT",
-            "belowPrice": stop_limit_price,
+            "belowType": "STOP_LOSS",
             "belowStopPrice": stop_price,
-            "belowTimeInForce": "GTC",
         }
         if client_order_id:
             params["listClientOrderId"] = client_order_id
