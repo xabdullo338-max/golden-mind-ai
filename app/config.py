@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     risk_cooldown_seconds: float = Field(default=0.0, ge=0, le=60)
 
     # Safe runtime bootstrap. LIVE is never enabled by configuration alone.
+    # Vercel/serverless instances must not run a perpetual trading loop. Set
+    # RUN_TRADING_WORKER=true only on a dedicated always-on worker process.
+    run_trading_worker: bool = False
     auto_register_accounts: bool = True
     binance_account_id: str = "BINANCE-01"
     binance_api_key: str = ""
