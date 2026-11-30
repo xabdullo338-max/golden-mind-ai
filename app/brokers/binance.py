@@ -439,7 +439,7 @@ class BinanceAdapter(BrokerAdapter):
         status = str(result.get("listStatusType") or "").upper() if isinstance(result, dict) else ""
         if order_list_id in (None, "", -1) or (contingency and contingency != "OCO"):
             raise BinanceAPIError("Binance did not confirm protective OCO creation")
-        if status and status not in {"EXEC_STARTED", "EXECUTING", "ALL_DONE"}:
+        if status and status not in {"EXEC_STARTED", "EXECUTING"}:
             raise BinanceAPIError(f"Binance protective OCO entered unexpected status: {status}")
         return result
 
