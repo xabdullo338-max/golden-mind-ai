@@ -114,18 +114,19 @@ async def lifespan(_app: FastAPI):
             emergency=emergency, pending_orders=pending_orders,
         )
         await start_binance_runtime(runtime)
-        reconciliation_task = asyncio.create_task(_reconciliation_loop())
-        if runtime.adapter.account.mode in {"TESTNET", "LIVE"}:
-            strategy_runner = LiveStrategyRunner(
-                settings=settings,
-                accounts=accounts,
-                router=order_router,
-                portfolio_state=portfolio_state,
-                risk_engine=risk_engine,
-                market_data=market_data,
-                strategy=AdaptiveEnsembleStrategy(),
-            )
-            strategy_task = asyncio.create_task(strategy_runner.run_forever())
+        if settings.run_trading_worker:
+            reconciliation_task = asyncio.create_task(_reconciliation_loop())
+            if runtime.adapter.account.mode in {"TESTNET", "LIVE"}:
+                strategy_runner = LiveStrategyRunner(
+                    settings=settings,
+                    accounts=accounts,
+                    router=order_router,
+                    portfolio_state=portfolio_state,
+                    risk_engine=risk_engine,
+                    market_data=market_data,
+                    strategy=AdaptiveEnsembleStrategy(),
+                )
+                strategy_task = asyncio.create_task(strategy_runner.run_forever())
     yield
     if strategy_runner is not None:
         strategy_runner.enabled = False
