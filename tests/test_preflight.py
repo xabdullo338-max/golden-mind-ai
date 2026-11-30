@@ -1,0 +1,43 @@
+from app.config import Settings
+from app.preflight import validate_runtime_preflight
+
+
+def test_testnet_preflight_accepts_sandbox():
+    result = validate_runtime_preflight(
+        Settings(trading_mode="TESTNET", binance_base_url="https://testnet.binance.vision")
+    )
+    assert result.ok
+
+
+def test_live_preflight_requires_dual_authorization():
+    result = validate_runtime_preflight(
+        Settings(
+            trading_mode="LIVE",
+            live_trading_enabled=True,
+            live_trading_authorized=False,
+            binance_base_url="https://api.binance.com",
+            binance_api_key="k",
+            binance_api_secret="s",
+        )
+    )
+    assert not result.ok
+    assert "LIVE trading is not explicitly authorized" in result.errors
+
+
+def test_live_preflight_rejects_testnet_endpoint():
+    result = validate_runtime_preflight(
+        Settings(
+            trading_mode="LIVE",
+            live_trading_enabled=True,
+            live_trading_authorized=True,
+            binance_base_url="https://testnet.binance.vision",
+            binance_api_key="k",
+            binance_api_secret="s",
+        )
+    )
+    assert not result.ok
+
+
+def test_paper_preflight_is_valid_without_credentials():
+    result = validate_runtime_preflight(Settings(trading_mode="PAPER"))
+    assert result.ok
