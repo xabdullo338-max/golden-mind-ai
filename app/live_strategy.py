@@ -159,6 +159,7 @@ class LiveStrategyRunner:
                             stop_price=stop,
                             take_profit_price=target,
                             client_order_id=f"GMAI-OCO-{symbol}-{candle_timestamp}",
+                            current_price=tick.price,
                         )
                     except Exception as exc:
                         if self.router.emergency is not None:
