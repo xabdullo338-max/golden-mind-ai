@@ -411,13 +411,9 @@ fun RobotScreen(padding: PaddingValues, api: GoldenMindApi) {
     var message by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            runCatching { api.botStatus() }.onSuccess {
-                status = it
-            }.onFailure {
-                message = "Bot status unavailable: " + (it.message ?: "unknown error")
-            }
-        }
+        val result = withContext(Dispatchers.IO) { runCatching { api.botStatus() } }
+        result.onSuccess { status = it }
+            .onFailure { message = "Bot status unavailable: " + (it.message ?: "unknown error") }
     }
 
     fun setBot(enabled: Boolean) {
@@ -516,15 +512,15 @@ fun MarketScreen(padding: PaddingValues, api: GoldenMindApi) {
 
     LaunchedEffect(Unit) {
         while (isActive) {
-            withContext(Dispatchers.IO) {
-                val next = buildMap {
+            val result = withContext(Dispatchers.IO) {
+                buildMap {
                     symbols.forEach { symbol ->
                         runCatching { api.market(symbol) }.onSuccess { put(symbol, it) }
                     }
                 }
-                ticks = next
-                if (next.isEmpty()) error = "Market data unavailable" else error = null
             }
+            ticks = result
+            error = if (result.isEmpty()) "Market data unavailable" else null
             delay(5000)
         }
     }
@@ -620,9 +616,8 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
     var botStatus by remember { mutableStateOf<BotStatusInfo?>(null) }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            runCatching { api.botStatus() }.onSuccess { botStatus = it }
-        }
+        val result = withContext(Dispatchers.IO) { runCatching { api.botStatus() } }
+        result.onSuccess { botStatus = it }
     }
 
     LazyColumn(
