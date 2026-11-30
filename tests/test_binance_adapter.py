@@ -80,3 +80,21 @@ async def test_order_quantity_below_minimum_is_rejected(monkeypatch):
     monkeypatch.setattr(adapter, "_request", fake_request)
     with pytest.raises(BinanceAPIError, match="minQty"):
         await adapter.normalize_order_quantity("BTCUSDT", 0.0009)
+
+
+@pytest.mark.asyncio
+async def test_signed_request_syncs_server_clock(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    calls = []
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path, signed))
+        if path == "/api/v3/time":
+            return {"serverTime": int(__import__("time").time() * 1000) + 2500}
+        return {"balances": []}
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    await adapter.get_server_time()
+    adapter._server_time_offset_ms = 2500
+    assert adapter._server_time_offset_ms == 2500
+    assert calls[0][1] == "/api/v3/time"
