@@ -32,6 +32,7 @@ accounts = AccountManager()
 kill_switch = KillSwitch()
 execution_gate = ExecutionGate(
     live_trading_enabled=settings.live_trading_enabled,
+    live_trading_authorized=settings.live_trading_authorized,
 )
 portfolio_state = PortfolioStateManager()
 positions = PositionEngine()
@@ -166,6 +167,7 @@ async def health():
         "service": "golden-mind-ai",
         "trading_mode": settings.trading_mode.upper(),
         "live_enabled": execution_gate.live_trading_enabled,
+        "live_authorized": execution_gate.live_trading_authorized,
         "accounts": len(accounts.accounts),
         "bot_worker_enabled": settings.run_trading_worker,
         "bot_enabled": bool(strategy_runner and strategy_runner.enabled),
@@ -372,6 +374,7 @@ async def risk(_: dict = Depends(require_scope("read"))):
         "max_total_exposure_pct": risk_engine.max_total_exposure_pct,
         "max_symbol_exposure_pct": risk_engine.max_symbol_exposure_pct,
         "live_trading_enabled": execution_gate.live_trading_enabled,
+        "live_trading_authorized": execution_gate.live_trading_authorized,
     }
 
 
@@ -448,6 +451,8 @@ async def bot_start(_: dict = Depends(require_scope("admin"))):
     mode = managed.adapter.account.mode.upper()
     if mode == "LIVE" and not settings.live_trading_enabled:
         raise HTTPException(status_code=403, detail="LIVE trading is disabled")
+    if mode == "LIVE" and not settings.live_trading_authorized:
+        raise HTTPException(status_code=403, detail="LIVE trading is not explicitly authorized")
     if mode not in {"TESTNET", "LIVE"}:
         raise HTTPException(status_code=400, detail=f"Bot cannot start in {mode} mode")
     state = portfolio_state.get(settings.binance_account_id)
