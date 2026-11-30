@@ -166,6 +166,13 @@ async def health():
         "trading_mode": settings.trading_mode.upper(),
         "live_enabled": execution_gate.live_trading_enabled,
         "accounts": len(accounts.accounts),
+        "bot_enabled": bool(strategy_runner and strategy_runner.enabled),
+        "bot_runner_active": bool(strategy_task is not None and not strategy_task.done()),
+        "account_confirmed": bool(
+            portfolio_state.get(settings.binance_account_id)
+            and portfolio_state.get(settings.binance_account_id).confirmed
+        ),
+        "kill_switch": kill_switch.global_enabled,
     }
 
 
