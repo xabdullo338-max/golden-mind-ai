@@ -132,3 +132,4 @@ async def start_binance_runtime(runtime: BinanceRuntime) -> None:
 
 async def stop_binance_runtime(runtime: BinanceRuntime) -> None:
     await runtime.websocket.stop()
+    await runtime.adapter.close()
