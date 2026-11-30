@@ -54,6 +54,10 @@ class BrokerAdapter(ABC):
         """Return recent account-level executions for reconciliation, or None if unsupported."""
         return None
 
+    async def get_protective_order_lists(self) -> list[dict[str, Any]] | None:
+        """Return active protective OCO/order-list state, or None if unsupported."""
+        return None
+
     async def hydrate_positions(self, position_engine: Any, account_id: str,
                                 positions: list[dict[str, Any]]) -> bool:
         """Optionally hydrate positions directly from broker-authoritative state.
