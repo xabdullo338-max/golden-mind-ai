@@ -147,5 +147,4 @@ async def test_get_request_retries_transient_server_error(monkeypatch):
         return next(responses)
 
     monkeypatch.setattr("app.brokers.binance.httpx.AsyncClient.request", fake_request)
-    monkeypatch.setattr("app.brokers.binance.asyncio.sleep", lambda *_args: __import__("asyncio").sleep(0))
     assert await adapter.ping() is True
