@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     trading_mode: str = "PAPER"
     # Explicit server-side feature flag. LIVE stays OFF unless deliberately enabled.
     live_trading_enabled: bool = False
+    # Second explicit LIVE authorization gate. Both flags must be enabled before
+    # the runner can place production orders.
+    live_trading_authorized: bool = False
     # Independent hard ceilings for LIVE, tighter than normal risk settings.
     live_max_order_notional_usdt: float = Field(default=20.0, gt=0, le=1000)
     live_max_daily_loss_pct: float = Field(default=1.0, gt=0, le=5.0)
@@ -51,6 +54,8 @@ class Settings(BaseSettings):
             raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
         if mode == "LIVE" and not self.live_trading_enabled:
             raise ValueError("LIVE mode requires live_trading_enabled=true")
+        if mode == "LIVE" and not self.live_trading_authorized:
+            raise ValueError("LIVE mode requires live_trading_authorized=true")
         if mode == "LIVE" and (
             not self.binance_api_key.strip() or not self.binance_api_secret.strip()
         ):
