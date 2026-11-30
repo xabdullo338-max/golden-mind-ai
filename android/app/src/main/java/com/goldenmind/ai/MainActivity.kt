@@ -113,13 +113,13 @@ fun GoldenMindApp() {
     var market by remember { mutableStateOf<MarketTickInfo?>(null) }
     var risk by remember { mutableStateOf<RiskSnapshotInfo?>(null) }
     var orderHistory by remember { mutableStateOf<List<OrderHistoryInfo>>(emptyList()) }
+    var refreshNonce by remember { mutableIntStateOf(0) }
     MaterialTheme(colorScheme = GmColors) {
         if (!session) {
             LoginScreen(api) { session = true }
             return@MaterialTheme
         }
-    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshNonce) {
         while (isActive) {
             try {
                 val snapshot = withContext(Dispatchers.IO) {
@@ -163,11 +163,11 @@ fun GoldenMindApp() {
             }
         ) { padding ->
             when (selected) {
-                0 -> DashboardScreen(health, accounts, market, risk, false, null, padding, {})
+                0 -> DashboardScreen(health, accounts, market, risk, false, null, padding) { refreshNonce++ }
                 1 -> TradeScreen(padding, api, accounts)
-                2 -> RobotScreen(padding)
-                3 -> AccountsScreen(accounts, api, padding)
-                else -> RiskScreen(padding)
+                2 -> RobotScreen(padding, api)
+                3 -> MarketScreen(padding, api)
+                else -> RiskScreen(padding, api)
             }
         }
     }
@@ -403,22 +403,75 @@ fun TradeScreen(padding: PaddingValues, api: GoldenMindApi, accounts: List<Accou
     }
 }
 @Composable
-fun RobotScreen(padding: PaddingValues) {
-    var enabled by remember { mutableStateOf(false) }
+fun RobotScreen(padding: PaddingValues, api: GoldenMindApi) {
+    var status by remember { mutableStateOf<BotStatusInfo?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching { api.botStatus() }.onSuccess {
+                status = it
+            }.onFailure {
+                message = "Bot status unavailable: " + (it.message ?: "unknown error")
+            }
+        }
+    }
+
+    fun setBot(enabled: Boolean) {
+        if (busy) return
+        busy = true
+        message = null
+        Thread {
+            try {
+                if (enabled) api.startBot() else api.stopBot()
+                val fresh = api.botStatus()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    status = fresh
+                    busy = false
+                    message = if (enabled) "Bot started in ${fresh.tradingMode}." else "Bot stopped safely."
+                }
+            } catch (e: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    busy = false
+                    message = "Command rejected: " + (e.message ?: "unknown error")
+                }
+            }
+        }.start()
+    }
+
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Header("Savdo boti", "Avtomatik savdo va xavfsizlik nazorati") }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Header("Savdo boti", "Avtomatik savdo va xavfsizlik nazorati", Modifier.weight(1f))
+                val enabled = status?.enabled == true
+                Box(Modifier.clip(RoundedCornerShape(20.dp)).background((if (enabled) Green else Muted).copy(alpha=.12f)).padding(horizontal=10.dp, vertical=6.dp)) {
+                    Text(if (enabled) "RUNNING" else "STOPPED", color = if (enabled) Green else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = Card) {
                 Column(Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Scalping engine", fontWeight = FontWeight.Bold)
-                            Text("Momentum • guarded execution", color = Muted, fontSize = 12.sp)
+                            Text("Adaptive scalping engine", fontWeight = FontWeight.Bold)
+                            Text("${status?.tradingMode ?: "TESTNET"} • guarded execution", color = Muted, fontSize = 12.sp)
                         }
-                        Switch(enabled, { enabled = it })
+                        Switch(
+                            checked = status?.enabled == true,
+                            onCheckedChange = { setBot(it) },
+                            enabled = !busy && status?.accountConfirmed == true && status?.killSwitch != true
+                        )
+                    }
+                    if (busy) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Card2)
-                    SettingRow("Target trades / hour", "100")
+                    SettingRow("Account state", if (status?.accountConfirmed == true) "RECONCILED" else "UNCONFIRMED")
+                    SettingRow("Execution gate", if (status?.killSwitch == true) "KILL SWITCH" else "ARMED")
+                    SettingRow("Target trades / hour", "100 (target, not requirement)")
                     SettingRow("Maximum trades / hour", "100")
                     SettingRow("Cooldown", "0.5 sec")
                     SettingRow("Max spread", "0.08%")
@@ -426,12 +479,19 @@ fun RobotScreen(padding: PaddingValues) {
                 }
             }
         }
+        message?.let { msg ->
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = if (msg.startsWith("Command rejected")) Color(0xFF2A1820) else Color(0xFF11251F)) {
+                    Text(msg, color = if (msg.startsWith("Command rejected")) Red else Green, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+                }
+            }
+        }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF111C2E)) {
                 Column(Modifier.padding(18.dp)) {
-                    Text("Important", color = Blue, fontWeight = FontWeight.Bold)
+                    Text("Safety rule", color = Blue, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(7.dp))
-                    Text("The engine never trades just to hit a trade-count target. Signal quality and risk gates remain mandatory.", color = Muted, fontSize = 12.sp)
+                    Text("The engine never trades just to hit a trade-count target. Signals, reconciliation, spread, freshness and risk gates remain mandatory.", color = Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -443,6 +503,67 @@ fun SettingRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(label, color = Muted, modifier = Modifier.weight(1f), fontSize = 13.sp)
         Text(value, color = Txt, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun MarketScreen(padding: PaddingValues, api: GoldenMindApi) {
+    val symbols = listOf("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT")
+    var ticks by remember { mutableStateOf<Map<String, MarketTickInfo>>(emptyMap()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            withContext(Dispatchers.IO) {
+                val next = buildMap {
+                    symbols.forEach { symbol ->
+                        runCatching { api.market(symbol) }.onSuccess { put(symbol, it) }
+                    }
+                }
+                ticks = next
+                if (next.isEmpty()) error = "Market data unavailable" else error = null
+            }
+            delay(5000)
+        }
+    }
+
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Header("Bozor", "Real-time Binance market snapshot") }
+        error?.let { msg ->
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF2A1820)) {
+                    Text(msg, color = Red, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+                }
+            }
+        }
+        items(symbols) { symbol ->
+            val tick = ticks[symbol]
+            Surface(shape = RoundedCornerShape(20.dp), color = Card) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Amber.copy(alpha=.10f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.ShowChart, null, tint = Amber)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(symbol, color = Txt, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (tick != null) "Spread %.3f%% • LIVE".format(java.util.Locale.US, tick.spreadPct ?: 0.0) else "Waiting for price…",
+                            color = Muted, fontSize = 11.sp
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            tick?.let { "$" + "%.2f".format(java.util.Locale.US, it.price) } ?: "—",
+                            color = Txt, fontWeight = FontWeight.Bold, fontSize = 18.sp
+                        )
+                        Text(if (tick != null) "LIVE" else "OFFLINE", color = if (tick != null) Green else Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+        item {
+            Text("Prices are read from the backend; the app does not invent unavailable market values.", color = Muted, fontSize = 11.sp)
+        }
     }
 }
 
@@ -491,11 +612,16 @@ fun AccountsScreen(accounts: List<AccountInfo>, api: GoldenMindApi, padding: Pad
 }
 
 @Composable
-fun RiskScreen(padding: PaddingValues) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val api = remember { GoldenMindApi(context) }
+fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var botStatus by remember { mutableStateOf<BotStatusInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching { api.botStatus() }.onSuccess { botStatus = it }
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -511,9 +637,40 @@ fun RiskScreen(padding: PaddingValues) {
                     SettingRow("Daily loss limit", "3.00%")
                     SettingRow("Risk / trade", "0.25%")
                     SettingRow("Max positions", "3")
-                    SettingRow("Kill switch", "Backend protected")
+                    SettingRow("Kill switch", if (botStatus?.killSwitch == true) "ACTIVE" else "READY")
+                    SettingRow("Bot state", if (botStatus?.enabled == true) "RUNNING" else "STOPPED")
                     SettingRow("State reconciliation", "Required before execution")
                 }
+            }
+        }
+        item {
+            Button(
+                onClick = {
+                    busy = true
+                    message = null
+                    Thread {
+                        try {
+                            api.resetKillSwitch()
+                            val fresh = api.botStatus()
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                botStatus = fresh
+                                busy = false
+                                message = "Kill switch reset. Bot remains stopped until manually started."
+                            }
+                        } catch (e: Exception) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                busy = false
+                                message = "Reset failed: " + (e.message ?: "unknown error")
+                            }
+                        }
+                    }.start()
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                enabled = !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(if (busy) "RESETTING…" else "RESET KILL SWITCH", fontWeight = FontWeight.ExtraBold)
             }
         }
         item {
