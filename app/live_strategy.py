@@ -22,8 +22,9 @@ log = logging.getLogger(__name__)
 class LiveStrategyRunner:
     """Conservative 1-minute Binance Spot strategy runner.
 
-    It is deliberately disabled unless Settings.live_trading_enabled is true
-    and the Binance account itself is configured as LIVE.
+    Production execution requires both explicit LIVE flags in Settings and
+    a Binance account configured as LIVE. TESTNET remains available for
+    end-to-end validation.
     """
 
     settings: Settings
@@ -45,8 +46,11 @@ class LiveStrategyRunner:
         managed = self.accounts.accounts.get(account_id)
         if managed is None or managed.adapter.account.mode not in {"TESTNET", "LIVE"}:
             raise RuntimeError("strategy requires a TESTNET or LIVE Binance account")
-        if managed.adapter.account.mode == "LIVE" and not self.settings.live_trading_enabled:
-            raise RuntimeError("live strategy is disabled")
+        if managed.adapter.account.mode == "LIVE" and (
+            not self.settings.live_trading_enabled
+            or not self.settings.live_trading_authorized
+        ):
+            raise RuntimeError("live strategy is not explicitly authorized")
         adapter = managed.adapter
         if not isinstance(adapter, BinanceAdapter):
             raise RuntimeError("live strategy requires BinanceAdapter")
