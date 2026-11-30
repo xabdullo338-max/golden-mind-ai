@@ -31,12 +31,14 @@ class BinanceAdapter(BrokerAdapter):
         self._paper_positions: dict[str, float] = {}
         self._paper_orders: dict[str, dict[str, Any]] = {}
         self._symbol_filters_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._server_time_offset_ms = 0
+        self._last_server_time_sync = 0.0
 
     def _signed_query(self, params: dict[str, Any]) -> str:
         if not self.api_secret:
             raise BinanceAPIError("API secret is required for authenticated Binance mode")
         clean = {k: v for k, v in params.items() if v is not None}
-        clean.setdefault("timestamp", int(time.time() * 1000))
+        clean.setdefault("timestamp", int(time.time() * 1000) + self._server_time_offset_ms)
         clean.setdefault("recvWindow", 5000)
         query = urlencode(clean, doseq=True)
         signature = hmac.new(self.api_secret.encode(), query.encode(), hashlib.sha256).hexdigest()
@@ -46,6 +48,10 @@ class BinanceAdapter(BrokerAdapter):
                        params: dict[str, Any] | None = None):
         if signed and not self.api_key:
             raise BinanceAPIError("API key is required for authenticated Binance mode")
+        if signed and time.monotonic() - self._last_server_time_sync > 300:
+            server_time = await self.get_server_time()
+            self._server_time_offset_ms = server_time - int(time.time() * 1000)
+            self._last_server_time_sync = time.monotonic()
         params = params or {}
         headers = {"X-MBX-APIKEY": self.api_key}
         url = f"{self.base_url}{path}"
@@ -192,6 +198,30 @@ class BinanceAdapter(BrokerAdapter):
         if not self._execution_allowed():
             raise BinanceAPIError("Execution is disabled for this account mode")
         return await self._request("GET", "/api/v3/order", signed=True, params={"symbol": symbol.upper(), "origClientOrderId": client_order_id})
+
+    async def get_account_trades(self) -> list[dict[str, Any]] | None:
+        if self.account.mode == "PAPER":
+            return self.get_trade_history("PAPER", limit=1000)
+        if not self._execution_allowed():
+            return None
+        executions: list[dict[str, Any]] = []
+        for symbol in self.reconciliation_symbols:
+            rows = await self._request(
+                "GET", "/api/v3/myTrades", signed=True,
+                params={"symbol": symbol, "limit": 1000},
+            )
+            for row in rows:
+                executions.append({
+                    "executionId": row.get("id"),
+                    "clientOrderId": row.get("clientOrderId"),
+                    "brokerOrderId": row.get("orderId"),
+                    "symbol": symbol,
+                    "side": "BUY" if row.get("isBuyer") else "SELL",
+                    "quantity": float(row.get("qty", 0.0)),
+                    "price": float(row.get("price", 0.0)),
+                    "time": int(row.get("time", 0)),
+                })
+        return executions
 
     async def get_trade_history(self, symbol: str, limit: int = 1000) -> list[dict[str, Any]]:
         if self.account.mode == "PAPER":
