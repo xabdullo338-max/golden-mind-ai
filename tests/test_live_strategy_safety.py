@@ -13,6 +13,10 @@ from app.strategy_engine import AdaptiveDecision, AdaptiveEnsembleStrategy, Mark
 class FakeAdapter:
     account = type("Account", (), {"account_id": "A", "broker": "BINANCE", "mode": "TESTNET"})()
 
+    def __init__(self, *, oco_error=None):
+        self.oco_calls = []
+        self.oco_error = oco_error
+
     async def get_candles(self, symbol, interval, limit):
         rows = []
         for i in range(limit):
@@ -26,6 +30,13 @@ class FakeAdapter:
                 "volume": 100.0,
             })
         return rows
+
+    async def place_protective_oco(self, symbol, quantity, *, stop_price, take_profit_price, client_order_id=None):
+        self.oco_calls.append({"symbol": symbol, "quantity": quantity, "stop_price": stop_price,
+                               "take_profit_price": take_profit_price, "client_order_id": client_order_id})
+        if self.oco_error:
+            raise RuntimeError(self.oco_error)
+        return {"status": "OPEN", "orderListId": "OCO-1"}
 
     async def get_market_tick(self, symbol):
         return MarketTick(
@@ -43,14 +54,25 @@ class FakeAccounts:
         self.accounts = {"A": type("Managed", (), {"adapter": adapter, "enabled": True})()}
 
 
+class FakeEmergency:
+    def __init__(self):
+        self.frozen = []
+
+    async def freeze_account(self, account_id, reason):
+        self.frozen.append((account_id, reason))
+
+
 class FakeRouter:
     pending_orders = None
 
-    def __init__(self):
+    def __init__(self, result=None, emergency=None):
         self.calls = []
+        self.result = result
+        self.emergency = emergency
 
     async def route(self, account_id, order):
         self.calls.append((account_id, order))
+        return self.result
 
 
 class BuyStrategy(AdaptiveEnsembleStrategy):
@@ -116,3 +138,45 @@ async def test_strategy_uses_last_closed_candle_not_forming_candle():
     await runner.step(adapter, "A")
 
     assert runner.last_candles["BTCUSDT"] == 1_000_000 + 58 * 60_000
+
+@pytest.mark.asyncio
+async def test_filled_buy_establishes_protective_oco():
+    adapter = FakeAdapter()
+    emergency = FakeEmergency()
+    router = FakeRouter(result={"status": "FILLED", "executedQty": 0.5}, emergency=emergency)
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 1000.0}, [])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision"),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=BuyStrategy(),
+    )
+    await runner.step(adapter, "A")
+    assert len(adapter.oco_calls) == 1
+    assert adapter.oco_calls[0]["quantity"] == pytest.approx(0.5)
+    assert adapter.oco_calls[0]["stop_price"] == pytest.approx(100.0)
+    assert adapter.oco_calls[0]["take_profit_price"] == pytest.approx(110.0)
+    assert emergency.frozen == []
+
+
+@pytest.mark.asyncio
+async def test_filled_buy_freezes_account_when_protective_oco_fails():
+    adapter = FakeAdapter(oco_error="exchange rejected OCO")
+    emergency = FakeEmergency()
+    router = FakeRouter(result={"status": "FILLED", "executedQty": 0.5}, emergency=emergency)
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 1000.0}, [])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision"),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=BuyStrategy(),
+    )
+    with pytest.raises(RuntimeError, match="protective OCO was not established"):
+        await runner.step(adapter, "A")
+    assert len(emergency.frozen) == 1
+    assert emergency.frozen[0][0] == "A"
+    assert "OCO placement failed" in emergency.frozen[0][1]
