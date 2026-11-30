@@ -50,23 +50,52 @@ class BinanceAdapter(BrokerAdapter):
         if signed and not self.api_key:
             raise BinanceAPIError("API key is required for authenticated Binance mode")
         if signed and time.monotonic() - self._last_server_time_sync > 300:
-            server_time = await self.get_server_time()
-            self._server_time_offset_ms = server_time - int(time.time() * 1000)
-            self._last_server_time_sync = time.monotonic()
+            await self._sync_server_clock()
         params = params or {}
         headers = {"X-MBX-APIKEY": self.api_key}
-        url = f"{self.base_url}{path}"
-        if signed:
-            url += "?" + self._signed_query(params)
-        else:
-            query = urlencode({k: v for k, v in params.items() if v is not None})
-            if query:
-                url += "?" + query
+        retryable = method.upper() == "GET"
+        max_attempts = 3 if retryable else 1
+
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-            response = await client.request(method, url, headers=headers)
-        if response.status_code >= 400:
-            raise BinanceAPIError(f"Binance API {response.status_code}: {response.text[:500]}")
-        return response.json()
+            for attempt in range(max_attempts):
+                url = f"{self.base_url}{path}"
+                if signed:
+                    url += "?" + self._signed_query(params)
+                else:
+                    query = urlencode({k: v for k, v in params.items() if v is not None})
+                    if query:
+                        url += "?" + query
+                try:
+                    response = await client.request(method, url, headers=headers)
+                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    if attempt + 1 >= max_attempts:
+                        raise BinanceAPIError(f"Binance network error: {type(exc).__name__}") from exc
+                    await asyncio.sleep(0.25 * (2 ** attempt))
+                    continue
+
+                if response.status_code < 400:
+                    try:
+                        return response.json()
+                    except ValueError as exc:
+                        raise BinanceAPIError("Binance returned invalid JSON") from exc
+
+                retry_after = response.headers.get("Retry-After")
+                retryable_status = response.status_code == 429 or response.status_code in {500, 502, 503, 504}
+                if retryable and retryable_status and attempt + 1 < max_attempts:
+                    try:
+                        delay = min(5.0, max(0.1, float(retry_after))) if retry_after else 0.25 * (2 ** attempt)
+                    except ValueError:
+                        delay = 0.25 * (2 ** attempt)
+                    await asyncio.sleep(delay)
+                    continue
+
+                body = response.text[:500]
+                if signed and response.status_code in {400, 401} and "-1021" in body and attempt == 0:
+                    await self._sync_server_clock()
+                    continue
+                raise BinanceAPIError(f"Binance API {response.status_code}: {body}")
+
+        raise BinanceAPIError("Binance request failed")
 
     def _execution_allowed(self) -> bool:
         if self.account.mode in {"TESTNET", "DEMO"}:
@@ -77,6 +106,11 @@ class BinanceAdapter(BrokerAdapter):
 
     async def close(self) -> None:
         return None
+
+    async def _sync_server_clock(self) -> None:
+        server_time = await self.get_server_time()
+        self._server_time_offset_ms = server_time - int(time.time() * 1000)
+        self._last_server_time_sync = time.monotonic()
 
     async def ping(self) -> bool:
         await self._request("GET", "/api/v3/ping")
