@@ -45,3 +45,38 @@ async def test_get_open_orders_without_symbol_requests_all_orders(monkeypatch):
 
     assert orders[0]["symbol"] == "ADAUSDT"
     assert calls == [("GET", "/api/v3/openOrders", True, {})]
+
+
+@pytest.mark.asyncio
+async def test_public_binance_request_does_not_require_api_key(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", mode="TESTNET")
+    async def fake_http(*args, **kwargs):
+        return type("Response", (), {"status_code": 200, "json": lambda self: {}})()
+    monkeypatch.setattr("app.brokers.binance.httpx.AsyncClient.request", fake_http)
+    assert await adapter.ping() is True
+
+
+@pytest.mark.asyncio
+async def test_order_quantity_is_reduced_to_binance_step_size(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    async def fake_request(method, path, *, signed=False, params=None):
+        if path == "/api/v3/exchangeInfo":
+            return {"symbols": [{"filters": [
+                {"filterType": "LOT_SIZE", "minQty": "0.0001", "maxQty": "1000", "stepSize": "0.0001"}
+            ]}]}
+        return {}
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    quantity = await adapter.normalize_order_quantity("BTCUSDT", 0.00123456)
+    assert quantity == pytest.approx(0.0012)
+
+
+@pytest.mark.asyncio
+async def test_order_quantity_below_minimum_is_rejected(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    async def fake_request(method, path, *, signed=False, params=None):
+        return {"symbols": [{"filters": [
+            {"filterType": "LOT_SIZE", "minQty": "0.001", "maxQty": "1000", "stepSize": "0.001"}
+        ]}]}
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    with pytest.raises(BinanceAPIError, match="minQty"):
+        await adapter.normalize_order_quantity("BTCUSDT", 0.0009)
