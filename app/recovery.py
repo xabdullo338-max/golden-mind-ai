@@ -155,6 +155,15 @@ class BrokerRecovery:
                 open_orders=open_orders,
                 executions=executions or [],
             )
+            # A previous emergency freeze may have been caused by a transient
+            # broker disconnect or unresolved execution. Once broker truth is
+            # fully reconciled, clear the account-level freeze so the guarded
+            # bot can resume. Global kill-switch state remains untouched.
+            if self.emergency is not None:
+                await self.emergency.recover_account(
+                    account_id,
+                    reason="broker balances, positions, orders and executions reconciled",
+                )
             self._phase[account_id] = RecoveryPhase.CONFIRMED
             recovery_confirmed = True
             return RecoveryResult(
