@@ -15,7 +15,15 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
 
-data class ApiHealth(val status: String, val tradingMode: String, val accounts: Int)
+data class ApiHealth(
+    val status: String,
+    val tradingMode: String,
+    val accounts: Int,
+    val botEnabled: Boolean,
+    val botRunnerActive: Boolean,
+    val accountConfirmed: Boolean,
+    val killSwitch: Boolean
+)
 data class AccountInfo(val accountId: String, val broker: String, val mode: String, val enabled: Boolean)
 data class AccountState(
     val accountId: String,
@@ -136,7 +144,11 @@ class GoldenMindApi(
         return ApiHealth(
             json.optString("status"),
             json.optString("trading_mode"),
-            json.optInt("accounts")
+            json.optInt("accounts"),
+            json.optBoolean("bot_enabled"),
+            json.optBoolean("bot_runner_active"),
+            json.optBoolean("account_confirmed"),
+            json.optBoolean("kill_switch")
         )
     }
 
