@@ -172,6 +172,7 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
         stop_price=90000,
         take_profit_price=92000,
         client_order_id="GMAI-OCO-1",
+        current_price=91000,
     )
 
     assert result["orderListId"] == 123
@@ -180,6 +181,6 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
     assert params["side"] == "SELL"
     assert params["quantity"] == 0.001
     assert params["aboveType"] == "LIMIT_MAKER"
-    assert params["belowType"] == "STOP_LOSS_LIMIT"
+    assert params["belowType"] == "STOP_LOSS"
     assert params["abovePrice"] == 92000
     assert params["belowStopPrice"] == 90000
