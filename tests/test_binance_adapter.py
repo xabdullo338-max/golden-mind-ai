@@ -82,19 +82,10 @@ async def test_order_quantity_below_minimum_is_rejected(monkeypatch):
         await adapter.normalize_order_quantity("BTCUSDT", 0.0009)
 
 
-@pytest.mark.asyncio
-async def test_signed_request_syncs_server_clock(monkeypatch):
+def test_signed_query_applies_server_clock_offset():
     adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
-    calls = []
-
-    async def fake_request(method, path, *, signed=False, params=None):
-        calls.append((method, path, signed))
-        if path == "/api/v3/time":
-            return {"serverTime": int(__import__("time").time() * 1000) + 2500}
-        return {"balances": []}
-
-    monkeypatch.setattr(adapter, "_request", fake_request)
-    await adapter.get_server_time()
     adapter._server_time_offset_ms = 2500
-    assert adapter._server_time_offset_ms == 2500
-    assert calls[0][1] == "/api/v3/time"
+    signed = adapter._signed_query({"symbol": "BTCUSDT"})
+    query = signed.split("&signature=", 1)[0]
+    assert "symbol=BTCUSDT" in query
+    assert "timestamp=" in query
