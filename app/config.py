@@ -39,6 +39,20 @@ class Settings(BaseSettings):
     binance_api_secret: str = ""
     binance_base_url: str = "https://testnet.binance.vision"
 
+    def validate_binance_runtime(self) -> None:
+        mode = self.trading_mode.upper()
+        base = self.binance_base_url.rstrip("/").lower()
+        if mode == "TESTNET" and "testnet.binance.vision" not in base:
+            raise ValueError("TESTNET mode requires Binance Spot Testnet base URL")
+        if mode == "LIVE" and "testnet.binance.vision" in base:
+            raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
+        if mode == "LIVE" and not self.live_trading_enabled:
+            raise ValueError("LIVE mode requires live_trading_enabled=true")
+        if mode in {"TESTNET", "LIVE", "DEMO"} and (
+            not self.binance_api_key.strip() or not self.binance_api_secret.strip()
+        ):
+            raise ValueError(f"{mode} mode requires BINANCE_API_KEY and BINANCE_API_SECRET")
+
     @property
     def symbols(self) -> set[str]:
         return {s.strip().upper() for s in self.allowed_symbols.split(",") if s.strip()}
