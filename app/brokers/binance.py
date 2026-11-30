@@ -365,6 +365,70 @@ class BinanceAdapter(BrokerAdapter):
             params["price"] = kwargs["limit_price"]
         return await self._request("POST", "/api/v3/order", signed=True, params=params)
 
+    async def place_protective_oco(
+        self,
+        symbol: str,
+        quantity: float,
+        *,
+        stop_price: float,
+        take_profit_price: float,
+        client_order_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Place a SELL OCO protecting an already-held long Spot position.
+
+        The method is deliberately broker-specific: protective exits are
+        fail-closed and are never silently simulated in TESTNET/LIVE.
+        """
+        symbol = symbol.upper()
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        if stop_price <= 0 or take_profit_price <= 0:
+            raise ValueError("protective prices must be positive")
+        if stop_price >= take_profit_price:
+            raise ValueError("stop price must be below take-profit price")
+
+        if self.account.mode == "PAPER":
+            oid = client_order_id or f"PAPER-OCO-{int(time.time()*1000)}"
+            return {
+                "status": "OPEN",
+                "broker": "BINANCE",
+                "mode": "PAPER",
+                "symbol": symbol,
+                "side": "SELL",
+                "executedQty": 0.0,
+                "orderListId": oid,
+                "clientOrderId": oid,
+            }
+
+        if not self._execution_allowed():
+            raise BinanceAPIError("Execution is disabled for this account mode")
+
+        quantity = await self.normalize_order_quantity(
+            symbol, quantity, price=take_profit_price
+        )
+        if quantity <= 0:
+            raise ValueError("protective quantity is below broker minimum")
+
+        # OCO requires the profit-limit leg above stop price and the
+        # stop-limit trigger below the current market for a long exit.
+        stop_limit_price = stop_price * 0.999
+        params: dict[str, Any] = {
+            "symbol": symbol,
+            "side": "SELL",
+            "quantity": quantity,
+            "aboveType": "LIMIT_MAKER",
+            "abovePrice": take_profit_price,
+            "belowType": "STOP_LOSS_LIMIT",
+            "belowPrice": stop_limit_price,
+            "belowStopPrice": stop_price,
+            "belowTimeInForce": "GTC",
+        }
+        if client_order_id:
+            params["listClientOrderId"] = client_order_id
+        return await self._request(
+            "POST", "/api/v3/orderList/oco", signed=True, params=params
+        )
+
     async def cancel_order(self, symbol: str, order_id: str):
         if self.account.mode == "PAPER":
             order = self._paper_orders.get(order_id)
