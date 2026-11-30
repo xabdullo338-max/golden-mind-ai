@@ -19,6 +19,7 @@ from .recovery import BrokerRecovery
 from .kill_switch import EmergencySafetySystem
 from .pending_orders import PendingOrderStore
 from .storage import data_path
+from .preflight import validate_runtime_preflight
 
 
 @dataclass
@@ -54,6 +55,9 @@ def build_binance_runtime(
         raise ValueError(f"Unsupported trading mode: {mode}")
     if hasattr(settings, "validate_binance_runtime"):
         settings.validate_binance_runtime()
+    preflight = validate_runtime_preflight(settings)
+    if not preflight.ok:
+        raise ValueError("runtime preflight failed: " + "; ".join(preflight.errors))
 
     adapter = BinanceAdapter(
         account_id=settings.binance_account_id,
