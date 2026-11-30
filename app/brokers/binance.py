@@ -239,11 +239,21 @@ class BinanceAdapter(BrokerAdapter):
 
     async def get_account_trades(self) -> list[dict[str, Any]] | None:
         if self.account.mode == "PAPER":
-            return self.get_trade_history("PAPER", limit=1000)
+            return []
         if not self._execution_allowed():
             return None
+
+        # Include symbols from currently open orders so reconciliation does
+        # not falsely freeze an account when a new pair was added outside the
+        # static allow-list.
+        symbols = set(self.reconciliation_symbols)
+        for order in await self.get_open_orders():
+            symbol = str(order.get("symbol", "")).upper().strip()
+            if symbol:
+                symbols.add(symbol)
+
         executions: list[dict[str, Any]] = []
-        for symbol in self.reconciliation_symbols:
+        for symbol in sorted(symbols):
             rows = await self._request(
                 "GET", "/api/v3/myTrades", signed=True,
                 params={"symbol": symbol, "limit": 1000},
