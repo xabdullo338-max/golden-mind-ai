@@ -91,13 +91,16 @@ async def test_live_order_is_blocked_by_default_even_if_adapter_exists(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_live_order_allowed_only_with_explicit_gate_flag(monkeypatch):
-    monkeypatch.setenv("GMAI_LIVE_TRADING", "true")
+async def test_live_order_requires_both_explicit_gate_flags():
     manager = AccountManager()
     manager.register(FakeAdapter("LIVE"))
     state = PortfolioStateManager()
     state.reconcile("A", "TEST", {"USDT": 1000.0}, [])
-    gate = ExecutionGate(live_trading_enabled=True)
+
+    gate = ExecutionGate(
+        live_trading_enabled=True,
+        live_trading_authorized=False,
+    )
     router = OrderRouter(
         manager,
         execution_gate=gate,
@@ -113,7 +116,41 @@ async def test_live_order_allowed_only_with_explicit_gate_flag(monkeypatch):
         ),
     )
 
-    result = await router.route("A", OrderRequest("live2", "BTCUSDT", OrderSide.BUY, 0.001))
+    with pytest.raises(RuntimeError, match="explicitly authorized"):
+        await router.route(
+            "A", OrderRequest("live2", "BTCUSDT", OrderSide.BUY, 0.001)
+        )
+
+
+@pytest.mark.asyncio
+async def test_live_order_allowed_only_with_both_explicit_gate_flags():
+    manager = AccountManager()
+    manager.register(FakeAdapter("LIVE"))
+    state = PortfolioStateManager()
+    state.reconcile("A", "TEST", {"USDT": 1000.0}, [])
+
+    gate = ExecutionGate(
+        live_trading_enabled=True,
+        live_trading_authorized=True,
+    )
+    router = OrderRouter(
+        manager,
+        execution_gate=gate,
+        portfolio_state=state,
+        snapshot_provider=lambda account_id: AccountSnapshot(
+            account_id=account_id,
+            equity=1000.0,
+            cash=1000.0,
+            realized_pnl=0.0,
+            unrealized_pnl=0.0,
+            daily_start_equity=1000.0,
+            open_positions=0,
+        ),
+    )
+
+    result = await router.route(
+        "A", OrderRequest("live2-authorized", "BTCUSDT", OrderSide.BUY, 0.001)
+    )
     assert result["status"] == "FILLED"
 
 
