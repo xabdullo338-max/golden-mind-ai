@@ -101,7 +101,7 @@ class LiveStrategyRunner:
             if self.router.pending_orders is not None:
                 pending = self.router.pending_orders.list_account(
                     account_id,
-                    managed.adapter.account.broker,
+                    adapter.account.broker,
                 )
                 if any(item.symbol.upper() == symbol.upper() for item in pending):
                     continue
