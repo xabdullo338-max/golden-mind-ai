@@ -48,10 +48,10 @@ class Settings(BaseSettings):
             raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
         if mode == "LIVE" and not self.live_trading_enabled:
             raise ValueError("LIVE mode requires live_trading_enabled=true")
-        if mode in {"TESTNET", "LIVE", "DEMO"} and (
+        if mode == "LIVE" and (
             not self.binance_api_key.strip() or not self.binance_api_secret.strip()
         ):
-            raise ValueError(f"{mode} mode requires BINANCE_API_KEY and BINANCE_API_SECRET")
+            raise ValueError("LIVE mode requires BINANCE_API_KEY and BINANCE_API_SECRET")
 
     @property
     def symbols(self) -> set[str]:
