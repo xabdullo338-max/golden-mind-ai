@@ -14,6 +14,8 @@ from .order_router import OrderRouter
 from .portfolio_state import PortfolioStateManager
 from .risk_engine import RiskEngine
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle, Signal
+from .trade_rate_limiter import TradeRateLimiter
+from .scalping_filter import ScalpingFilter, ScalpingFilterConfig
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +42,18 @@ class LiveStrategyRunner:
     def __post_init__(self) -> None:
         if self.last_candles is None:
             self.last_candles = {}
+        if self.trade_limiter is None:
+            self.trade_limiter = TradeRateLimiter(
+                max_trades_per_hour=self.settings.scalping_max_trades_per_hour,
+                cooldown_seconds=self.settings.scalping_cooldown_seconds,
+            )
+        if self.scalping_filter is None:
+            self.scalping_filter = ScalpingFilter(
+                ScalpingFilterConfig(
+                    min_move_pct=self.settings.scalping_min_move_pct,
+                    max_spread_pct=self.settings.scalping_max_spread_pct,
+                )
+            )
 
     async def run_forever(self) -> None:
         account_id = self.settings.binance_account_id
@@ -109,6 +123,25 @@ class LiveStrategyRunner:
                 self.last_candles[symbol] = candle_timestamp
                 continue
 
+            # Independent market-quality gate: do not trade merely because the
+            # strategy produced a signal. The latest price must have moved
+            # enough from the closed candle and the current spread must be safe.
+            reference_price = float(closed_rows[-1]["close"])
+            if not self.scalping_filter.accept(
+                tick.price,
+                reference_price,
+                tick.bid,
+                tick.ask,
+            ):
+                self.last_candles[symbol] = candle_timestamp
+                continue
+
+            # Hard account-level frequency limit. This limits execution rate;
+            # it does not force the strategy to reach the configured target.
+            rate_decision = self.trade_limiter.check()
+            if not rate_decision.allowed:
+                continue
+
             if decision.signal == Signal.BUY and held <= 1e-12:
                 balance = float(state.balances.get("USDT", 0.0))
                 if balance <= 0:
@@ -144,6 +177,7 @@ class LiveStrategyRunner:
                     },
                 )
                 result = await self.router.route(account_id, order)
+                self.trade_limiter.record()
                 # Test/dry-run routers may return no payload. Treat that as
                 # an unfilled/unknown result rather than dereferencing None.
                 result = result or {}
@@ -202,4 +236,5 @@ class LiveStrategyRunner:
                     },
                 )
                 await self.router.route(account_id, order)
+                self.trade_limiter.record()
                 self.last_candles[symbol] = candle_timestamp
