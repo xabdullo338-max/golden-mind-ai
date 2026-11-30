@@ -148,3 +148,38 @@ async def test_get_request_retries_transient_server_error(monkeypatch):
 
     monkeypatch.setattr("app.brokers.binance.httpx.AsyncClient.request", fake_request)
     assert await adapter.ping() is True
+
+
+@pytest.mark.asyncio
+async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    calls = []
+
+    async def fake_normalize(symbol, quantity, *, price=None):
+        assert symbol == "BTCUSDT"
+        return 0.001
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path, signed, params))
+        return {"orderListId": 123, "listStatusType": "EXEC_STARTED"}
+
+    monkeypatch.setattr(adapter, "normalize_order_quantity", fake_normalize)
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    result = await adapter.place_protective_oco(
+        "BTCUSDT",
+        0.0012,
+        stop_price=90000,
+        take_profit_price=92000,
+        client_order_id="GMAI-OCO-1",
+    )
+
+    assert result["orderListId"] == 123
+    method, path, signed, params = calls[0]
+    assert (method, path, signed) == ("POST", "/api/v3/orderList/oco", True)
+    assert params["side"] == "SELL"
+    assert params["quantity"] == 0.001
+    assert params["aboveType"] == "LIMIT_MAKER"
+    assert params["belowType"] == "STOP_LOSS_LIMIT"
+    assert params["abovePrice"] == 92000
+    assert params["belowStopPrice"] == 90000
