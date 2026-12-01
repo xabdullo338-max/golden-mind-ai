@@ -27,3 +27,28 @@ def test_expired_is_not_open(tmp_path):
         "c1","A","BINANCE","BTCUSDT","BUY",1,"EXPIRED"
     ))
     assert journal.list_open_orders() == []
+
+
+def test_protective_oco_created_publishes_dedicated_event():
+    async def run():
+        bus = EventBus()
+        q = bus.subscribe()
+        coordinator = ExecutionCoordinator(
+            OrderLifecycle(),
+            TradingJournal(":memory:"),
+            bus,
+        )
+        await coordinator.protective_oco_created(
+            account_id="A",
+            broker="BINANCE",
+            symbol="BTCUSDT",
+            quantity=0.01,
+            stop_price=59000.0,
+            take_profit_price=61000.0,
+            client_order_id="GMAI-OCO-BTCUSDT-1",
+        )
+        event = await asyncio.wait_for(q.get(), 0.1)
+        assert event.event_type == "PROTECTIVE_OCO_CREATED"
+        assert event.payload["client_order_id"] == "GMAI-OCO-BTCUSDT-1"
+        assert event.payload["quantity"] == 0.01
+    asyncio.run(run())
