@@ -212,7 +212,18 @@ class BrokerRecovery:
                 continue
             orders = item.get("orders") or item.get("orderReports") or []
             symbols = {str(o.get("symbol") or "").upper() for o in orders}
-            sell_legs = [o for o in orders if str(o.get("side") or "").upper() == "SELL"]
+            # Only accept an OCO explicitly owned by GMAI as the bot's
+            # protective pair. A manually-created SELL OCO must not silently
+            # satisfy the bot's protection invariant.
+            list_client_id = str(item.get("listClientOrderId") or "").upper()
+            sell_legs = [
+                o for o in orders
+                if str(o.get("side") or "").upper() == "SELL"
+                and (
+                    list_client_id.startswith("GMAI-OCO-")
+                    or str(o.get("clientOrderId") or "").upper().startswith("GMAI-OCO-")
+                )
+            ]
             for symbol in symbols:
                 if symbol:
                     active_by_symbol.setdefault(symbol, []).append({"list": item, "legs": sell_legs})
