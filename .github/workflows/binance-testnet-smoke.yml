@@ -25,6 +25,7 @@ jobs:
       BINANCE_BASE_URL: https://testnet.binance.vision
       BINANCE_TEST_SYMBOL: ${{ inputs.symbol }}
       BINANCE_TEST_QUOTE_USDT: ${{ inputs.quote_usdt }}
+      PYTHONPATH: .
     steps:
       - name: Checkout
         uses: actions/checkout@v4
