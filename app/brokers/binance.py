@@ -454,6 +454,27 @@ class BinanceAdapter(BrokerAdapter):
             raise BinanceAPIError(f"Binance protective OCO entered unexpected status: {status}")
         return result
 
+    async def cancel_protective_oco(self, order_list_id: str) -> dict[str, Any]:
+        """Cancel an active Binance OCO order-list by orderListId."""
+        if not order_list_id:
+            raise ValueError("order_list_id is required")
+        if self.account.mode == "PAPER":
+            return {"status": "CANCELED", "orderListId": order_list_id, "mode": "PAPER"}
+        if not self._execution_allowed():
+            raise BinanceAPIError("Execution is disabled for this account mode")
+        result = await self._request(
+            "DELETE",
+            "/api/v3/orderList",
+            signed=True,
+            params={"orderListId": order_list_id},
+        )
+        status = str(result.get("listStatusType") or "").upper() if isinstance(result, dict) else ""
+        if status and status not in {"EXEC_STARTED", "ALL_DONE"}:
+            raise BinanceAPIError(
+                f"Binance protective OCO cancellation returned unexpected status: {status}"
+            )
+        return result
+
     async def cancel_order(self, symbol: str, order_id: str):
         if self.account.mode == "PAPER":
             order = self._paper_orders.get(order_id)
