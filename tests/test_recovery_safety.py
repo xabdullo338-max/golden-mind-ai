@@ -297,7 +297,8 @@ async def test_paper_recovery_does_not_require_broker_protective_oco():
     assert state.is_confirmed("A")
 
 
-def test_recovery_freezes_when_position_history_cannot_prove_broker_quantity():
+@pytest.mark.asyncio
+async def test_recovery_freezes_when_position_history_cannot_prove_broker_quantity():
     accounts = AccountManager()
     adapter = IncompletePositionHistoryAdapter()
     accounts.register(adapter)
