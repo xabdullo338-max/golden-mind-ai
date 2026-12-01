@@ -178,8 +178,21 @@ class BinanceAdapter(BrokerAdapter):
             return [{"asset": s.removesuffix("USDT"), "quantity": q}
                     for s, q in self._paper_positions.items() if q > 0]
         balances = await self.get_balance()
-        return [{"asset": a, "quantity": q} for a, q in balances.items()
-                if a not in {"USDT", "USDC", "BUSD"}]
+        # Reconciliation should cover the trading universe managed by this
+        # account, not arbitrary non-USDT assets that may exist in a Binance
+        # account (for example faucet/test assets or dust with no USDT market).
+        # Those unrelated assets cannot be reconstructed through the configured
+        # trade-history symbols and must not prevent a clean startup.
+        managed_assets = {
+            symbol.upper().removesuffix("USDT")
+            for symbol in self.reconciliation_symbols
+            if symbol.upper().endswith("USDT")
+        }
+        return [
+            {"asset": asset, "quantity": quantity}
+            for asset, quantity in balances.items()
+            if asset.upper() in managed_assets and quantity > 0
+        ]
 
     async def get_candles(self, symbol: str, interval: str = "1m", limit: int = 100) -> list[dict[str, Any]]:
         symbol = symbol.upper()
