@@ -120,9 +120,21 @@ async def main():
     )
 
     try:
-        await start_binance_runtime(runtime)
-        if not portfolio_state.is_confirmed(runtime.account_id):
-            raise RuntimeError("Golden Mind AI TESTNET runtime was not reconciled/confirmed")
+        # Run recovery directly so a TESTNET smoke failure preserves the
+        # broker-reconciliation reason instead of collapsing it into a generic
+        # "not reconciled/confirmed" message. WebSocket startup still follows
+        # the same confirmed-state gate used by the runtime.
+        recovery_result = await runtime.recovery.recover_account(runtime.account_id)
+        if not recovery_result.confirmed:
+            raise RuntimeError(
+                "Golden Mind AI TESTNET recovery failed: "
+                f"{recovery_result.reason or 'broker state was not reconciled/confirmed'}"
+            )
+        await runtime.websocket.start(
+            handler=runtime.bridge.handle,
+            api_key=runtime.adapter.api_key,
+            api_secret=runtime.adapter.api_secret,
+        )
 
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             info = await rest(
