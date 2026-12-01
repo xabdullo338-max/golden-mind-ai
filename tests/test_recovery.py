@@ -89,10 +89,13 @@ from app.recovery import BrokerRecovery
 def test_protective_oco_recovery_requires_both_active_sell_legs():
     positions = [{"asset": "BTC", "quantity": 0.25}]
     active = [{
+        "listClientOrderId": "GMAI-OCO-BTCUSDT-TEST",
         "listStatusType": "EXECUTING",
         "orders": [
-            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": "0.25"},
-            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": "0.25"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": "0.25",
+             "clientOrderId": "GMAI-OCO-BTCUSDT-TP"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": "0.25",
+             "clientOrderId": "GMAI-OCO-BTCUSDT-SL"},
         ],
     }]
     assert BrokerRecovery._validate_protective_oco_state(positions, active) == (True, "")
