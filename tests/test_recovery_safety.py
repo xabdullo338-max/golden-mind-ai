@@ -290,10 +290,13 @@ def test_recovery_accepts_matching_active_protective_oco():
     positions = [{"asset": "BTC", "quantity": 0.01}]
     protective = [{
         "orderListId": 77,
+        "listClientOrderId": "GMAI-OCO-BTCUSDT-123",
         "listStatusType": "EXECUTING",
         "orders": [
-            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": 0.01},
-            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": 0.01},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": 0.01,
+             "clientOrderId": "GMAI-OCO-BTCUSDT-TP"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": 0.01,
+             "clientOrderId": "GMAI-OCO-BTCUSDT-SL"},
         ],
     }]
     assert BrokerRecovery._validate_protective_oco_state(positions, protective) == (True, "")
