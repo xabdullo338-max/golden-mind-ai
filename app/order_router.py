@@ -19,6 +19,7 @@ from .market_data_store import MarketDataStore
 from .kill_switch import EmergencySafetySystem
 from .pending_orders import PendingOrder, PendingOrderStore
 from .circuit_breaker import CircuitBreaker
+from .execution_coordinator import ExecutionCoordinator
 
 
 class OrderRouter:
@@ -39,6 +40,7 @@ class OrderRouter:
         emergency: EmergencySafetySystem | None = None,
         pending_orders: PendingOrderStore | None = None,
         circuit_breaker: CircuitBreaker | None = None,
+        execution_coordinator: ExecutionCoordinator | None = None,
     ):
         self.accounts = accounts
         self.kill_switch = kill_switch or KillSwitch()
@@ -55,6 +57,7 @@ class OrderRouter:
         self.emergency = emergency
         self.pending_orders = pending_orders
         self.circuit_breaker = circuit_breaker or CircuitBreaker()
+        self.execution_coordinator = execution_coordinator
 
     def _daily_loss_ok(self, account_id: str, *, live: bool) -> bool:
         # Simulated/testnet execution can proceed without a live account
@@ -288,6 +291,18 @@ class OrderRouter:
 
         try:
             result = await self.accounts.order_to(account_id, order)
+            # Persist the submission through the same coordinator used by
+            # broker execution updates. This keeps journal/event history
+            # complete even if the websocket update arrives later.
+            if self.execution_coordinator is not None:
+                await self.execution_coordinator.submitted(
+                    account_id=account_id,
+                    broker=managed.adapter.account.broker,
+                    client_order_id=order.client_order_id,
+                    symbol=order.symbol,
+                    side=order.side.value,
+                    quantity=order.quantity,
+                )
             if self.risk_engine is not None:
                 self.risk_engine.record_order_accepted(account_id)
             self.circuit_breaker.record_success()
