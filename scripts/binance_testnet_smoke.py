@@ -18,6 +18,10 @@ from app.kill_switch import KillSwitch
 from app.order_models import OrderRequest, OrderSide
 from app.order_router import OrderRouter
 from app.portfolio_state import PortfolioStateManager
+from app.market_data_store import MarketDataStore
+from app.risk_engine import RiskEngine
+from app.risk_snapshot import RiskSnapshotProvider
+from app.daily_risk_state import DailyRiskStateStore
 from app.runtime import build_binance_runtime, start_binance_runtime, stop_binance_runtime
 
 
@@ -90,11 +94,28 @@ async def main():
     runtime = build_binance_runtime(
         settings, accounts, portfolio_state, event_bus, journal
     )
+    risk_engine = RiskEngine(
+        max_risk_per_trade_pct=1.0,
+        max_daily_loss_pct=3.0,
+        max_open_positions=3,
+        max_total_exposure_pct=100.0,
+        max_symbol_exposure_pct=100.0,
+        max_market_data_age_seconds=5.0,
+    )
+    risk_snapshot_provider = RiskSnapshotProvider(
+        daily_risk_store=DailyRiskStateStore("data/golden_mind_smoke_risk.db"),
+        positions=runtime.coordinator.positions,
+    )
     router = OrderRouter(
         accounts,
         kill_switch=KillSwitch(),
         execution_gate=ExecutionGate(),
         portfolio_state=portfolio_state,
+        lifecycle=runtime.coordinator.lifecycle,
+        risk_engine=risk_engine,
+        risk_snapshot_provider=risk_snapshot_provider,
+        market_tick_provider=lambda account_id, symbol: accounts.accounts[account_id].adapter.get_market_tick(symbol),
+        market_data_store=runtime.market_data,
     )
 
     try:
