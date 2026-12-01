@@ -469,9 +469,11 @@ class BinanceAdapter(BrokerAdapter):
             params={"orderListId": order_list_id},
         )
         status = str(result.get("listStatusType") or "").upper() if isinstance(result, dict) else ""
-        if status and status not in {"EXEC_STARTED", "ALL_DONE"}:
+        # Fail closed: EXEC_STARTED is not proof that the cancellation has
+        # completed. Only ALL_DONE confirms the broker order-list is finished.
+        if status != "ALL_DONE":
             raise BinanceAPIError(
-                f"Binance protective OCO cancellation returned unexpected status: {status}"
+                f"Binance protective OCO cancellation was not confirmed: {status or 'missing status'}"
             )
         return result
 
