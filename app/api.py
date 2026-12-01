@@ -118,6 +118,11 @@ async def lifespan(_app: FastAPI):
             positions=positions, market_data=market_data,
             emergency=emergency, pending_orders=pending_orders,
         )
+        # The runtime owns the authoritative lifecycle/coordinator. Wire the
+        # router to it so restart duplicate protection and submission history
+        # use the same state as websocket execution and recovery.
+        order_router.lifecycle = runtime.coordinator.lifecycle
+        order_router.execution_coordinator = runtime.coordinator
         await start_binance_runtime(runtime)
         if settings.run_trading_worker:
             reconciliation_task = asyncio.create_task(_reconciliation_loop())
