@@ -276,6 +276,43 @@ async def test_recovery_freezes_when_position_history_cannot_prove_broker_quanti
     assert "position history is incomplete" in result.reason
     assert state.is_confirmed("A") is False
 
+
+
+def test_recovery_rejects_positive_position_without_active_protective_oco():
+    positions = [{"asset": "BTC", "quantity": 0.01}]
+    assert BrokerRecovery._validate_protective_oco_state(positions, []) == (
+        False,
+        "active protective OCO missing for BTCUSDT",
+    )
+
+
+def test_recovery_accepts_matching_active_protective_oco():
+    positions = [{"asset": "BTC", "quantity": 0.01}]
+    protective = [{
+        "orderListId": 77,
+        "listStatusType": "EXECUTING",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": 0.01},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": 0.01},
+        ],
+    }]
+    assert BrokerRecovery._validate_protective_oco_state(positions, protective) == (True, "")
+
+
+def test_recovery_rejects_oco_that_protects_less_than_position_quantity():
+    positions = [{"asset": "BTC", "quantity": 0.01}]
+    protective = [{
+        "orderListId": 78,
+        "listStatusType": "EXECUTING",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": 0.005},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": 0.005},
+        ],
+    }]
+    ok, reason = BrokerRecovery._validate_protective_oco_state(positions, protective)
+    assert ok is False
+    assert reason == "active protective OCO missing for BTCUSDT"
+
 def test_recovery_execution_reconciliation_matches_filled_order():
     orders = [{
         "clientOrderId": "GMAI-9003",
