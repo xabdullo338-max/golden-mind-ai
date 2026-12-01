@@ -195,7 +195,7 @@ class LiveStrategyRunner:
                         raise RuntimeError("broker does not support protective exits")
                     try:
                         oco_client_id = f"GMAI-OCO-{symbol}-{candle_timestamp}"
-                        await adapter.place_protective_oco(
+                        oco_result = await adapter.place_protective_oco(
                             symbol,
                             executed_qty,
                             stop_price=stop,
@@ -203,6 +203,11 @@ class LiveStrategyRunner:
                             client_order_id=oco_client_id,
                             current_price=tick.price,
                         )
+                        broker_order_list_id = None
+                        if isinstance(oco_result, dict):
+                            raw_order_list_id = oco_result.get("orderListId")
+                            if raw_order_list_id not in (None, "", -1):
+                                broker_order_list_id = str(raw_order_list_id)
                         execution_coordinator = getattr(
                             self.router, "execution_coordinator", None
                         )
@@ -215,6 +220,7 @@ class LiveStrategyRunner:
                                 stop_price=stop,
                                 take_profit_price=target,
                                 client_order_id=oco_client_id,
+                                broker_order_list_id=broker_order_list_id,
                             )
                     except Exception as exc:
                         if self.router.emergency is not None:
