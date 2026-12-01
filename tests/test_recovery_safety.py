@@ -50,6 +50,25 @@ class DummyJournal:
         return None
 
 
+class PendingRecoveryAdapter(RecoveryAdapter):
+    def __init__(self, account_id="A"):
+        super().__init__(account_id)
+        self.lookup_count = 0
+
+    async def get_order_by_client_id(self, symbol, client_order_id):
+        self.lookup_count += 1
+        return {
+            "clientOrderId": client_order_id,
+            "orderId": "B-77",
+            "symbol": symbol,
+            "side": "BUY",
+            "status": "FILLED",
+            "origQty": 0.01,
+            "executedQty": 0.01,
+            "avgPrice": 50000.0,
+        }
+
+
 def build_bridge():
     accounts = AccountManager()
     adapter = RecoveryAdapter()
@@ -73,6 +92,59 @@ def build_bridge():
         recovery=recovery,
     )
     return bridge, adapter, state
+
+
+@pytest.mark.asyncio
+async def test_pending_unknown_order_is_resolved_from_broker_truth_without_duplicate_fill():
+    accounts = AccountManager()
+    adapter = PendingRecoveryAdapter()
+    accounts.register(adapter)
+    state = PortfolioStateManager()
+    state.mark_unconfirmed("A", "TEST")
+
+    lifecycle = OrderLifecycle()
+    coordinator = ExecutionCoordinator(
+        lifecycle,
+        TradingJournal(":memory:"),
+        EventBus(),
+        positions=PositionEngine(),
+        execution_ledger=ExecutionLedger(),
+    )
+    from app.pending_orders import PendingOrder, PendingOrderStore
+
+    pending = PendingOrderStore(":memory:")
+    pending.mark(PendingOrder(
+        broker="TEST",
+        account_id="A",
+        client_order_id="GMAI-UNKNOWN-1",
+        symbol="BTCUSDT",
+        side="BUY",
+        quantity=0.01,
+    ))
+    recovery = BrokerRecovery(
+        accounts,
+        state,
+        DummyJournal(),
+        lifecycle=lifecycle,
+        pending_orders=pending,
+        execution_coordinator=coordinator,
+    )
+
+    result = await recovery.recover_account("A")
+
+    assert result.confirmed is True
+    assert pending.list_account("A", "TEST") == []
+    recovered = lifecycle.get("GMAI-UNKNOWN-1", "A", "TEST")
+    assert recovered is not None
+    assert recovered.status.value == "FILLED"
+    assert recovered.executed_quantity == pytest.approx(0.01)
+    assert recovered.broker_order_id == "B-77"
+    assert adapter.lookup_count == 1
+
+    # A repeated broker update must remain idempotent and must not create
+    # another execution delta.
+    await coordinator.broker_update(recovered)
+    assert lifecycle.get("GMAI-UNKNOWN-1", "A", "TEST").executed_quantity == pytest.approx(0.01)
 
 
 @pytest.mark.asyncio
