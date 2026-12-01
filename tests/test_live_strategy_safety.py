@@ -62,13 +62,22 @@ class FakeEmergency:
         self.frozen.append((account_id, reason))
 
 
+class FakeCoordinator:
+    def __init__(self):
+        self.calls = []
+
+    async def protective_oco_created(self, **payload):
+        self.calls.append(payload)
+
+
 class FakeRouter:
     pending_orders = None
 
-    def __init__(self, result=None, emergency=None):
+    def __init__(self, result=None, emergency=None, execution_coordinator=None):
         self.calls = []
         self.result = result
         self.emergency = emergency
+        self.execution_coordinator = execution_coordinator
 
     async def route(self, account_id, order):
         self.calls.append((account_id, order))
@@ -144,7 +153,12 @@ async def test_strategy_uses_last_closed_candle_not_forming_candle():
 async def test_filled_buy_establishes_protective_oco():
     adapter = FakeAdapter()
     emergency = FakeEmergency()
-    router = FakeRouter(result={"status": "FILLED", "executedQty": 0.5}, emergency=emergency)
+    coordinator = FakeCoordinator()
+    router = FakeRouter(
+        result={"status": "FILLED", "executedQty": 0.5},
+        emergency=emergency,
+        execution_coordinator=coordinator,
+    )
     state = PortfolioStateManager()
     state.reconcile("A", "BINANCE", {"USDT": 1000.0}, [])
     runner = LiveStrategyRunner(
@@ -160,6 +174,8 @@ async def test_filled_buy_establishes_protective_oco():
     assert adapter.oco_calls[0]["quantity"] == pytest.approx(0.5)
     assert adapter.oco_calls[0]["stop_price"] == pytest.approx(100.0)
     assert adapter.oco_calls[0]["take_profit_price"] == pytest.approx(110.0)
+    assert coordinator.calls[0]["client_order_id"].startswith("GMAI-OCO-BTCUSDT-")
+    assert coordinator.calls[0]["broker_order_list_id"] == "OCO-1"
     assert emergency.frozen == []
 
 
