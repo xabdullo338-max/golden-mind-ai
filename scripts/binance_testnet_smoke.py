@@ -116,6 +116,7 @@ async def main():
         risk_snapshot_provider=risk_snapshot_provider,
         market_tick_provider=lambda account_id, symbol: accounts.accounts[account_id].adapter.get_market_tick(symbol),
         market_data_store=runtime.market_data,
+        execution_coordinator=runtime.coordinator,
     )
 
     try:
@@ -193,6 +194,16 @@ async def main():
             oco_id = oco.get("orderListId")
             if oco_id in (None, "", -1):
                 raise RuntimeError(f"Binance did not confirm OCO creation: {oco}")
+            await runtime.coordinator.protective_oco_created(
+                account_id=runtime.account_id,
+                broker="BINANCE",
+                symbol=SYMBOL,
+                quantity=float(executed_qty),
+                stop_price=protective_stop,
+                take_profit_price=protective_target,
+                client_order_id=str(oco.get("listClientOrderId") or ""),
+                broker_order_list_id=str(oco_id),
+            )
             await adapter.cancel_protective_oco(str(oco_id))
 
             sell_qty = step_down(executed_qty, step)
