@@ -380,3 +380,20 @@ async def test_recovery_retains_broker_execution_facts():
         "price": 210.0,
     }]
     assert state.get("A").executions == result.broker_executions
+
+
+def test_recovery_does_not_accept_unowned_manual_oco():
+    positions = [{"asset": "BTC", "quantity": 0.01}]
+    protective = [{
+        "orderListId": 79,
+        "listStatusType": "EXECUTING",
+        "orders": [
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT_MAKER", "origQty": 0.01,
+             "clientOrderId": "MANUAL-TP"},
+            {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_LOSS", "origQty": 0.01,
+             "clientOrderId": "MANUAL-SL"},
+        ],
+    }]
+    ok, reason = BrokerRecovery._validate_protective_oco_state(positions, protective)
+    assert ok is False
+    assert reason == "active protective OCO missing for BTCUSDT"
