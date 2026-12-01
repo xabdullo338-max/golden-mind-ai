@@ -153,6 +153,27 @@ async def main():
             if executed_qty <= 0:
                 raise RuntimeError("BUY executedQty is zero")
 
+            # Verify the broker-specific protective OCO path before closing the position.
+            # The smoke test cancels the OCO immediately after Binance confirms it,
+            # so the test never leaves an unmanaged test position.
+            adapter = accounts.accounts[runtime.account_id].adapter
+            if not hasattr(adapter, "place_protective_oco"):
+                raise RuntimeError("Binance adapter does not implement protective OCO")
+            protective_stop = float(price * Decimal("0.998"))
+            protective_target = float(price * Decimal("1.002"))
+            oco = await adapter.place_protective_oco(
+                SYMBOL,
+                float(executed_qty),
+                stop_price=protective_stop,
+                take_profit_price=protective_target,
+                client_order_id=f"GMAI-SMOKE-OCO-{uuid.uuid4().hex[:12]}",
+                current_price=float(price),
+            )
+            oco_id = oco.get("orderListId")
+            if oco_id in (None, "", -1):
+                raise RuntimeError(f"Binance did not confirm OCO creation: {oco}")
+            await adapter.cancel_protective_oco(str(oco_id))
+
             sell_qty = step_down(executed_qty, step)
             sell_id = f"GMAI-SMOKE-SELL-{uuid.uuid4().hex[:12]}"
             sell = await router.route(
@@ -184,6 +205,7 @@ async def main():
         print(f"symbol={SYMBOL}")
         print(f"buy_order_id={buy.get('orderId')} executedQty={buy.get('executedQty')}")
         print(f"buy_gmai_status={buy_update.status.value} avgPrice={buy_update.average_price}")
+        print(f"protective_oco_order_list_id={oco_id} status=CREATED_AND_CANCELED")
         print(f"sell_order_id={sell.get('orderId')} executedQty={sell.get('executedQty')}")
         print(f"sell_gmai_status={sell_update.status.value} avgPrice={sell_update.average_price}")
         print(f"portfolio_confirmed={portfolio_state.is_confirmed(runtime.account_id)}")
