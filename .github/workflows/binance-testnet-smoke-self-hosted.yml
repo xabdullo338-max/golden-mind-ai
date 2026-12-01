@@ -19,7 +19,7 @@ jobs:
   smoke:
     # Run this workflow on a machine/network that can reach Binance TESTNET.
     # GitHub-hosted runners may receive Binance HTTP 451 location restrictions.
-    runs-on: [self-hosted, linux, x64]
+    runs-on: self-hosted
     timeout-minutes: 10
     env:
       BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
