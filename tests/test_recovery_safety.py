@@ -276,7 +276,7 @@ async def test_paper_recovery_does_not_require_broker_protective_oco():
             for position in positions:
                 position_engine.hydrate(
                     account_id,
-                    f"{position["asset"]}USDT",
+                    f"{position['asset']}USDT",
                     float(position["quantity"]),
                     40000.0,
                     0.0,
