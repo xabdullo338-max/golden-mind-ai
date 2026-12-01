@@ -53,6 +53,42 @@ async def test_testnet_order_requires_reconciled_state():
 
 
 @pytest.mark.asyncio
+async def test_successful_submission_is_recorded_by_execution_coordinator():
+    manager = AccountManager()
+    manager.register(FakeAdapter("TESTNET"))
+    state = PortfolioStateManager()
+    state.reconcile("A", "TEST", {"USDT": 1000.0}, [])
+
+    class SubmissionRecorder:
+        def __init__(self):
+            self.calls = []
+
+        async def submitted(self, **kwargs):
+            self.calls.append(kwargs)
+
+    coordinator = SubmissionRecorder()
+    router = OrderRouter(
+        manager,
+        execution_gate=ExecutionGate(),
+        portfolio_state=state,
+        execution_coordinator=coordinator,
+    )
+
+    order = OrderRequest("submit-1", "BTCUSDT", OrderSide.BUY, 0.001)
+    result = await router.route("A", order)
+
+    assert result["status"] == "FILLED"
+    assert coordinator.calls == [{
+        "account_id": "A",
+        "broker": "TEST",
+        "client_order_id": "submit-1",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "quantity": 0.001,
+    }]
+
+
+@pytest.mark.asyncio
 async def test_testnet_order_allowed_after_reconciliation():
     manager = AccountManager()
     manager.register(FakeAdapter("TESTNET"))
