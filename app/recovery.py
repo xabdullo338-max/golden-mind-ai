@@ -132,8 +132,13 @@ class BrokerRecovery:
                         False,
                         reason,
                     )
+            # PAPER is an in-process simulation and does not have a broker-
+            # authoritative OCO order-list to reconcile. Do not apply the
+            # TESTNET/LIVE protective-OCO invariant to simulated positions.
+            # TESTNET/LIVE must still fail closed when protection cannot be
+            # proven from broker truth.
             protective_lists = await adapter.get_protective_order_lists()
-            if protective_lists is not None:
+            if protective_lists is not None and not adapter.account.is_simulated:
                 protection_ok, protection_reason = self._validate_protective_oco_state(
                     positions, protective_lists
                 )
