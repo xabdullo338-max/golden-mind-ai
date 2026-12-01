@@ -261,8 +261,8 @@ class IncompletePositionHistoryAdapter(PositionRecoveryAdapter):
 
 
 @pytest.mark.asyncio
-async @pytest.mark.asyncio
-async def test_paper_recovery_does_not_require_broker_protective_oco():
+@pytest.mark.asyncio
+async def async def test_paper_recovery_does_not_require_broker_protective_oco():
     class PaperPositionAdapter(RecoveryAdapter):
         def __init__(self, account_id="A"):
             super().__init__(account_id)
