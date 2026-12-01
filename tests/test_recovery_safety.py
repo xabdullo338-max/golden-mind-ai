@@ -261,7 +261,44 @@ class IncompletePositionHistoryAdapter(PositionRecoveryAdapter):
 
 
 @pytest.mark.asyncio
-async def test_recovery_freezes_when_position_history_cannot_prove_broker_quantity():
+async @pytest.mark.asyncio
+async def test_paper_recovery_does_not_require_broker_protective_oco():
+    class PaperPositionAdapter(RecoveryAdapter):
+        def __init__(self, account_id="A"):
+            super().__init__(account_id)
+            self.account = BrokerAccount(account_id, "BINANCE", "PAPER")
+            self.position = [{"asset": "BTC", "quantity": 0.25}]
+
+        async def get_positions(self):
+            return list(self.position)
+
+        async def hydrate_positions(self, position_engine, account_id, positions):
+            for position in positions:
+                position_engine.hydrate(
+                    account_id,
+                    f"{position["asset"]}USDT",
+                    float(position["quantity"]),
+                    40000.0,
+                    0.0,
+                )
+            return True
+
+        async def get_protective_order_lists(self):
+            return []
+
+    accounts = AccountManager()
+    adapter = PaperPositionAdapter()
+    accounts.register(adapter)
+    state = PortfolioStateManager()
+    recovery = BrokerRecovery(accounts, state, DummyJournal(), positions=PositionEngine())
+
+    result = await recovery.recover_account("A")
+
+    assert result.confirmed is True
+    assert state.is_confirmed("A")
+
+
+def test_recovery_freezes_when_position_history_cannot_prove_broker_quantity():
     accounts = AccountManager()
     adapter = IncompletePositionHistoryAdapter()
     accounts.register(adapter)
