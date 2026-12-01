@@ -189,13 +189,17 @@ class BrokerRecovery:
                     account_id, f"broker recovery failed: {type(exc).__name__}"
                 )
             self._phase[account_id] = RecoveryPhase.FAILED
+            detail = str(exc).strip()
+            reason = f"recovery failed: {type(exc).__name__}"
+            if detail:
+                reason += f": {detail}"
             return RecoveryResult(
                 account_id,
                 {},
                 [],
                 [],
                 False,
-                f"recovery failed: {type(exc).__name__}",
+                reason,
             )
 
         finally:
