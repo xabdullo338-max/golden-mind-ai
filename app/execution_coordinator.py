@@ -47,6 +47,36 @@ class ExecutionCoordinator:
             client_order_id=client_order_id, symbol=symbol, side=side, quantity=quantity,
         ))
 
+    async def protective_oco_created(
+        self,
+        *,
+        account_id: str,
+        broker: str,
+        symbol: str,
+        quantity: float,
+        stop_price: float,
+        take_profit_price: float,
+        client_order_id: str,
+        broker_order_list_id: str | None = None,
+    ) -> None:
+        """Publish the authoritative result of a protective OCO placement.
+
+        OCO lists are broker-managed protective controls rather than normal
+        execution-lifecycle orders, so they are recorded as a dedicated event
+        instead of being forced into OrderLifecycle.
+        """
+        await self.event_bus.publish(TradingEvent.create(
+            "PROTECTIVE_OCO_CREATED",
+            account_id,
+            broker=broker,
+            symbol=symbol,
+            quantity=quantity,
+            stop_price=stop_price,
+            take_profit_price=take_profit_price,
+            client_order_id=client_order_id,
+            broker_order_list_id=broker_order_list_id,
+        ))
+
     async def broker_update(self, update: OrderUpdate, *, allow_during_recovery: bool = False) -> OrderUpdate:
         if self._recovery_active and not allow_during_recovery:
             self._deferred_updates.append(update)
