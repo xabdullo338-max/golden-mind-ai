@@ -143,6 +143,22 @@ class OrderRouter:
             )
         return tick
 
+    @staticmethod
+    def _is_broker_failure(exc: Exception) -> bool:
+        text = str(exc).lower()
+        return any(
+            marker in text
+            for marker in (
+                "timeout",
+                "timed out",
+                "network",
+                "connection",
+                "binance api 5",
+                "binance api 429",
+                "service unavailable",
+            )
+        )
+
     async def route(self, account_id: str, order: OrderRequest) -> dict[str, Any]:
         self.kill_switch.assert_allowed(account_id)
         if not self.circuit_breaker.allow():
@@ -281,17 +297,7 @@ class OrderRouter:
             # Only broker/network uncertainty should trip the execution circuit.
             # Risk, validation, duplicate and authorization rejections are local
             # deterministic decisions and must not disable the broker for later orders.
-            error_text = str(exc).lower()
-            broker_failure = (
-                "timeout" in error_text
-                or "timed out" in error_text
-                or "network" in error_text
-                or "connection" in error_text
-                or "binance api 5" in error_text
-                or "binance api 429" in error_text
-                or "service unavailable" in error_text
-            )
-            if broker_failure:
+            if self._is_broker_failure(exc):
                 self.circuit_breaker.record_failure(type(exc).__name__)
             # A timeout is not equivalent to a broker rejection: the request may
             # have reached Binance and the response may simply have been lost.
