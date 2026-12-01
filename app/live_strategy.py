@@ -203,8 +203,11 @@ class LiveStrategyRunner:
                             client_order_id=oco_client_id,
                             current_price=tick.price,
                         )
-                        if self.router.execution_coordinator is not None:
-                            await self.router.execution_coordinator.protective_oco_created(
+                        execution_coordinator = getattr(
+                            self.router, "execution_coordinator", None
+                        )
+                        if execution_coordinator is not None:
+                            await execution_coordinator.protective_oco_created(
                                 account_id=account_id,
                                 broker=adapter.account.broker,
                                 symbol=symbol,
