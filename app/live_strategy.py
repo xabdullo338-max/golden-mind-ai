@@ -194,14 +194,25 @@ class LiveStrategyRunner:
                     if not hasattr(adapter, "place_protective_oco"):
                         raise RuntimeError("broker does not support protective exits")
                     try:
+                        oco_client_id = f"GMAI-OCO-{symbol}-{candle_timestamp}"
                         await adapter.place_protective_oco(
                             symbol,
                             executed_qty,
                             stop_price=stop,
                             take_profit_price=target,
-                            client_order_id=f"GMAI-OCO-{symbol}-{candle_timestamp}",
+                            client_order_id=oco_client_id,
                             current_price=tick.price,
                         )
+                        if self.router.execution_coordinator is not None:
+                            await self.router.execution_coordinator.protective_oco_created(
+                                account_id=account_id,
+                                broker=adapter.account.broker,
+                                symbol=symbol,
+                                quantity=executed_qty,
+                                stop_price=stop,
+                                take_profit_price=target,
+                                client_order_id=oco_client_id,
+                            )
                     except Exception as exc:
                         if self.router.emergency is not None:
                             await self.router.emergency.freeze_account(
