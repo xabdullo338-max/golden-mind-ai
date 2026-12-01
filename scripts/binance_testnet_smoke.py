@@ -181,15 +181,22 @@ async def main():
             adapter = accounts.accounts[runtime.account_id].adapter
             if not hasattr(adapter, "place_protective_oco"):
                 raise RuntimeError("Binance adapter does not implement protective OCO")
-            protective_stop = float(price * Decimal("0.998"))
-            protective_target = float(price * Decimal("1.002"))
+            # Re-price the protective bracket from a fresh post-fill market tick.
+            # The BUY fill can move the market enough that brackets calculated
+            # from the pre-fill ticker are no longer valid at OCO submission time.
+            fresh_tick = await adapter.get_market_tick(SYMBOL)
+            if fresh_tick is None or fresh_tick.price <= 0:
+                raise RuntimeError("Unable to obtain a fresh post-fill market tick for OCO")
+            fresh_price = Decimal(str(fresh_tick.price))
+            protective_stop = float(fresh_price * Decimal("0.998"))
+            protective_target = float(fresh_price * Decimal("1.002"))
             oco = await adapter.place_protective_oco(
                 SYMBOL,
                 float(executed_qty),
                 stop_price=protective_stop,
                 take_profit_price=protective_target,
                 client_order_id=f"GMAI-SMOKE-OCO-{uuid.uuid4().hex[:12]}",
-                current_price=float(price),
+                current_price=float(fresh_price),
             )
             oco_id = oco.get("orderListId")
             if oco_id in (None, "", -1):
@@ -204,7 +211,26 @@ async def main():
                 client_order_id=str(oco.get("listClientOrderId") or ""),
                 broker_order_list_id=str(oco_id),
             )
-            await adapter.cancel_protective_oco(str(oco_id))
+            cancel_result = await adapter.cancel_protective_oco(str(oco_id))
+            cancel_status = str(cancel_result.get("listStatusType") or "").upper()
+            if cancel_status != "ALL_DONE":
+                raise RuntimeError(
+                    f"Binance did not confirm protective OCO cancellation: {cancel_result}"
+                )
+
+            # DELETE /orderList returning ALL_DONE is the broker's cancellation
+            # acknowledgement, but verify the OCO is also absent from Binance's
+            # active order-list view before submitting the closing SELL.
+            active_oco_lists = await adapter.get_protective_order_lists()
+            if active_oco_lists is None:
+                raise RuntimeError("Unable to verify protective OCO cancellation")
+            if any(
+                str(item.get("orderListId")) == str(oco_id)
+                for item in active_oco_lists
+            ):
+                raise RuntimeError(
+                    f"Protective OCO {oco_id} is still active after cancellation"
+                )
 
             sell_qty = step_down(executed_qty, step)
             sell_id = f"GMAI-SMOKE-SELL-{uuid.uuid4().hex[:12]}"
