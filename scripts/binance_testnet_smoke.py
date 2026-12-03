@@ -126,10 +126,14 @@ async def main():
         # the same confirmed-state gate used by the runtime.
         recovery_result = await runtime.recovery.recover_account(runtime.account_id)
         if not recovery_result.confirmed:
-            raise RuntimeError(
-                "Golden Mind AI TESTNET recovery failed: "
-                f"{recovery_result.reason or 'broker state was not reconciled/confirmed'}"
-            )
+            reason = recovery_result.reason or "broker state was not reconciled/confirmed"
+            if "Binance API 451" in reason and "restricted location" in reason.lower():
+                reason += (
+                    " | Binance rejected this runner location. "
+                    "Use a runner/network permitted by Binance; do not bypass "
+                    "regional restrictions."
+                )
+            raise RuntimeError(f"Golden Mind AI TESTNET recovery failed: {reason}")
         await runtime.websocket.start(
             handler=runtime.bridge.handle,
             api_key=runtime.adapter.api_key,
@@ -187,10 +191,35 @@ async def main():
             if executed_qty <= 0:
                 raise RuntimeError("BUY executedQty is zero")
 
+            # Binance fees can be charged in the base asset, making the
+            # actually sellable free balance slightly smaller than gross
+            # executedQty. Use broker truth for protection and final SELL.
+            adapter = accounts.accounts[runtime.account_id].adapter
+            base_asset = SYMBOL.removesuffix("USDT")
+            balance_snapshot = await adapter.get_balance()
+            sellable_qty = Decimal(str(balance_snapshot.get(base_asset, 0.0)))
+            if sellable_qty <= 0:
+                raise RuntimeError(
+                    f"BUY filled but broker reports no free {base_asset} balance: "
+                    f"executedQty={executed_qty} "
+                    f"balance={balance_snapshot.get(base_asset, 0.0)}"
+                )
+            if sellable_qty > executed_qty:
+                sellable_qty = executed_qty
+            sellable_qty = Decimal(str(
+                await adapter.normalize_order_quantity(
+                    SYMBOL, float(sellable_qty)
+                )
+            ))
+            if sellable_qty <= 0:
+                raise RuntimeError(
+                    f"Sellable {base_asset} quantity became zero after "
+                    "broker lot-size normalization"
+                )
+
             # Verify the broker-specific protective OCO path before closing the position.
             # The smoke test cancels the OCO immediately after Binance confirms it,
             # so the test never leaves an unmanaged test position.
-            adapter = accounts.accounts[runtime.account_id].adapter
             if not hasattr(adapter, "place_protective_oco"):
                 raise RuntimeError("Binance adapter does not implement protective OCO")
             # Re-price the protective bracket from a fresh post-fill market tick.
@@ -204,7 +233,7 @@ async def main():
             protective_target = float(fresh_price * Decimal("1.002"))
             oco = await adapter.place_protective_oco(
                 SYMBOL,
-                float(executed_qty),
+                float(sellable_qty),
                 stop_price=protective_stop,
                 take_profit_price=protective_target,
                 client_order_id=f"GMAI-SMOKE-OCO-{uuid.uuid4().hex[:12]}",
@@ -217,7 +246,7 @@ async def main():
                 account_id=runtime.account_id,
                 broker="BINANCE",
                 symbol=SYMBOL,
-                quantity=float(executed_qty),
+                quantity=float(sellable_qty),
                 stop_price=protective_stop,
                 take_profit_price=protective_target,
                 client_order_id=str(oco.get("listClientOrderId") or ""),
@@ -244,7 +273,7 @@ async def main():
                     f"Protective OCO {oco_id} is still active after cancellation"
                 )
 
-            sell_qty = step_down(executed_qty, step)
+            sell_qty = sellable_qty
             sell_id = f"GMAI-SMOKE-SELL-{uuid.uuid4().hex[:12]}"
             sell = await router.route(
                 runtime.account_id,
