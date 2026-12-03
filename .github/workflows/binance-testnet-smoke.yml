@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: self-hosted
+    runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
     env:
       BINANCE_API_KEY: ${{ secrets.BINANCE_API_KEY }}
@@ -25,6 +25,7 @@ jobs:
       BINANCE_BASE_URL: https://testnet.binance.vision
       BINANCE_TEST_SYMBOL: ${{ inputs.symbol }}
       BINANCE_TEST_QUOTE_USDT: ${{ inputs.quote_usdt }}
+      PYTHONPATH: ${{ github.workspace }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,4 +42,4 @@ jobs:
         run: python -m pytest -q tests/test_safety_guards.py tests/test_execution_safety.py
 
       - name: Run authenticated Binance TESTNET smoke test
-        run: PYTHONPATH="${GITHUB_WORKSPACE}" python scripts/binance_testnet_smoke.py
+        run: python scripts/binance_testnet_smoke.py
