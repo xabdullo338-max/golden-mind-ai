@@ -134,6 +134,27 @@ async def main():
                     "regional restrictions."
                 )
             raise RuntimeError(f"Golden Mind AI TESTNET recovery failed: {reason}")
+        # This destructive integration test is only safe on a clean
+        # TESTNET symbol. Never mix the smoke BUY/SELL with an existing
+        # position or working order that belongs to a previous/manual test.
+        existing_positions = runtime.coordinator.positions.snapshot(runtime.account_id)
+        symbol_positions = [
+            position for position in existing_positions
+            if str(getattr(position, "symbol", "")).upper() == SYMBOL
+            and float(getattr(position, "quantity", 0.0) or 0.0) > 0
+        ]
+        symbol_orders = [
+            order for order in recovery_result.broker_open_orders
+            if str(order.get("symbol", "")).upper() == SYMBOL
+        ]
+        if symbol_positions or symbol_orders:
+            raise RuntimeError(
+                f"Refusing TESTNET smoke on non-clean {SYMBOL}: "
+                f"existing_positions={len(symbol_positions)} "
+                f"open_orders={len(symbol_orders)}. Reconcile/clear this test "
+                "symbol manually before running the smoke test."
+            )
+
         await runtime.websocket.start(
             handler=runtime.bridge.handle,
             api_key=runtime.adapter.api_key,
