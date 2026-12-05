@@ -173,6 +173,25 @@ class BinanceAdapter(BrokerAdapter):
                 for item in result.get("balances", [])
                 if float(item["free"]) + float(item["locked"]) > 0}
 
+    async def get_free_balance(self, asset: str) -> float:
+        """Return the broker's immediately spendable amount for one asset.
+
+        get_balance() intentionally includes locked funds for reconciliation;
+        order sizing must use free funds only.
+        """
+        asset = asset.upper().strip()
+        if not asset:
+            raise ValueError("asset is required")
+        if self.account.mode == "PAPER":
+            if asset == "USDT":
+                return max(0.0, self._paper_cash)
+            return max(0.0, self._paper_positions.get(f"{asset}USDT", 0.0))
+        result = await self._request("GET", "/api/v3/account", signed=True)
+        for item in result.get("balances", []):
+            if str(item.get("asset", "")).upper() == asset:
+                return max(0.0, float(item.get("free", 0.0) or 0.0))
+        return 0.0
+
     async def get_positions(self) -> list[dict[str, Any]]:
         if self.account.mode == "PAPER":
             return [{"asset": s.removesuffix("USDT"), "quantity": q}
