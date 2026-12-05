@@ -196,13 +196,13 @@ async def main():
             # executedQty. Use broker truth for protection and final SELL.
             adapter = accounts.accounts[runtime.account_id].adapter
             base_asset = SYMBOL.removesuffix("USDT")
-            balance_snapshot = await adapter.get_balance()
-            sellable_qty = Decimal(str(balance_snapshot.get(base_asset, 0.0)))
+            free_balance = await adapter.get_free_balance(base_asset)
+            sellable_qty = Decimal(str(free_balance))
             if sellable_qty <= 0:
                 raise RuntimeError(
                     f"BUY filled but broker reports no free {base_asset} balance: "
                     f"executedQty={executed_qty} "
-                    f"balance={balance_snapshot.get(base_asset, 0.0)}"
+                    f"free_balance={free_balance}"
                 )
             if sellable_qty > executed_qty:
                 sellable_qty = executed_qty
