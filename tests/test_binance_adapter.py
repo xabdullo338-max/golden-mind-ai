@@ -203,3 +203,29 @@ async def test_protective_oco_rejects_unconfirmed_order_list(monkeypatch):
             "BTCUSDT", 0.001, stop_price=90000, take_profit_price=92000,
             current_price=91000,
         )
+
+
+@pytest.mark.asyncio
+async def test_get_free_balance_uses_free_not_locked_binance_funds(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        assert (method, path, signed) == ("GET", "/api/v3/account", True)
+        return {"balances": [
+            {"asset": "BTC", "free": "0.0012", "locked": "0.0048"},
+            {"asset": "USDT", "free": "90", "locked": "10"},
+        ]}
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    assert await adapter.get_free_balance("BTC") == pytest.approx(0.0012)
+    assert await adapter.get_free_balance("USDT") == pytest.approx(90.0)
+    assert await adapter.get_free_balance("ETH") == 0.0
+
+
+@pytest.mark.asyncio
+async def test_paper_free_balance_uses_simulated_available_funds():
+    adapter = BinanceAdapter("BINANCE-PAPER", mode="PAPER", initial_quote_balance=100)
+    await adapter.place_order("BTCUSDT", "BUY", 0.001, price=100)
+    assert await adapter.get_free_balance("USDT") == pytest.approx(99.9)
+    assert await adapter.get_free_balance("BTC") == pytest.approx(0.001)
