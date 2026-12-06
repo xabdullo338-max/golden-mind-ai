@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from math import sqrt
 from statistics import mean, pstdev
 from typing import Awaitable, Callable, Sequence
+import asyncio
 
 from .strategy_engine import Candle
 
@@ -116,22 +117,29 @@ class MarketIntelligenceService:
         self,
         candle_provider: Callable[[str, str, int], Awaitable[list[dict]]],
         symbols: Sequence[str],
+        max_concurrency: int = 5,
     ) -> None:
         self.candle_provider = candle_provider
         self.symbols = tuple(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+        self.max_concurrency = max(1, min(int(max_concurrency), 10))
 
     async def snapshot(self) -> dict:
-        assessments: list[dict] = []
-        unavailable: list[dict] = []
-        for symbol in self.symbols:
+        semaphore = asyncio.Semaphore(self.max_concurrency)
+
+        async def assess(symbol: str) -> tuple[dict | None, dict | None]:
             try:
-                rows = await self.candle_provider(symbol, "1h", 60)
+                # Bound concurrent public requests to avoid a burst against Binance.
+                async with semaphore:
+                    rows = await self.candle_provider(symbol, "1h", 60)
                 candles = [row if isinstance(row, Candle) else Candle(**row) for row in rows]
-                assessments.append(analyze_candles(symbol, candles).to_dict())
+                return analyze_candles(symbol, candles).to_dict(), None
             except Exception as exc:
                 # A missing symbol must not hide healthy results for other markets.
-                unavailable.append({"symbol": symbol, "reason": str(exc)[:240]})
+                return None, {"symbol": symbol, "reason": str(exc)[:240]}
 
+        results = await asyncio.gather(*(assess(symbol) for symbol in self.symbols))
+        assessments = [assessment for assessment, _ in results if assessment is not None]
+        unavailable = [failure for _, failure in results if failure is not None]
         assessments.sort(key=lambda item: abs(item["change_24h_pct"]), reverse=True)
         return {
             "mode": "READ_ONLY",
