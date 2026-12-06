@@ -16,6 +16,7 @@ The production application entrypoint is `app.main:app`, which imports the unifi
 - Broker-state reconciliation and reconnect recovery
 - Durable account/broker-scoped order journal
 - Binance WebSocket execution-event bridge
+- Read-only Global Market Intelligence endpoint (`/market-intelligence`) with 1h trend, 24h return, volatility and volume context
 - Market-data freshness guard
 - Scalping signal engine with trade-rate ceiling
 - Risk engine with per-trade and daily-loss limits
@@ -28,6 +29,16 @@ The production application entrypoint is `app.main:app`, which imports the unifi
 - Max daily loss: 3%
 - Max open positions: 3
 - Live trading: disabled
+
+### Market intelligence
+
+Authenticated read-only endpoint: `GET /market-intelligence`.
+
+It evaluates configured Binance Spot symbols using 1-hour candles and returns
+24-hour return, SMA20/SMA50 trend, realized volatility, relative volume, 24-hour
+high/low, and a conservative context label (`WATCH_BUY`, `WATCH_SELL`, `WAIT`,
+or `BLOCK`). The module never submits orders. Macro/news data is explicitly
+reported as `NOT_CONNECTED` until a verified provider is configured.
 
 ### Local run
 ```bash
