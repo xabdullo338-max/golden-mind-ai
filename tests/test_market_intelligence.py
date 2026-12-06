@@ -97,3 +97,27 @@ def test_paper_adapter_fetches_public_candles_without_api_credentials() -> None:
     assert captured["path"] == "/api/v3/klines"
     assert captured["signed"] is False
     assert captured["base_url"] == "https://api.binance.com"
+
+
+def test_market_universe_uses_active_spot_usdt_pairs_ranked_by_quote_volume() -> None:
+    from app.brokers.binance import BinanceAdapter
+
+    adapter = BinanceAdapter(account_id="PAPER-TEST", mode="PAPER")
+    async def fake_request(method, path, *, signed=False, params=None, base_url=None):
+        if path.endswith("exchangeInfo"):
+            return {"symbols": [
+                {"symbol": "BTCUSDT", "status": "TRADING", "quoteAsset": "USDT", "isSpotTradingAllowed": True},
+                {"symbol": "ETHUSDT", "status": "TRADING", "quoteAsset": "USDT", "isSpotTradingAllowed": True},
+                {"symbol": "BADUSDT", "status": "BREAK", "quoteAsset": "USDT", "isSpotTradingAllowed": True},
+                {"symbol": "BTCFDUSD", "status": "TRADING", "quoteAsset": "FDUSD", "isSpotTradingAllowed": True},
+            ]}
+        return [
+            {"symbol": "BTCUSDT", "quoteVolume": "9000"},
+            {"symbol": "ETHUSDT", "quoteVolume": "12000"},
+            {"symbol": "BADUSDT", "quoteVolume": "99999"},
+            {"symbol": "BTCFDUSD", "quoteVolume": "100000"},
+        ]
+
+    adapter._request = fake_request
+    symbols = asyncio.run(adapter.get_market_universe(limit=2))
+    assert symbols == ["ETHUSDT", "BTCUSDT"]
