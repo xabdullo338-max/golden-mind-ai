@@ -240,6 +240,42 @@ class BinanceAdapter(BrokerAdapter):
             for row in rows
         ]
 
+    async def get_market_universe(self, limit: int = 30) -> list[str]:
+        """Return the most liquid active Binance Spot USDT pairs using public data."""
+        limit = max(1, min(int(limit), 100))
+        exchange_info, tickers = await asyncio.gather(
+            self._request(
+                "GET", "/api/v3/exchangeInfo",
+                params={},
+                base_url=self.market_data_base_url,
+            ),
+            self._request(
+                "GET", "/api/v3/ticker/24hr",
+                params={},
+                base_url=self.market_data_base_url,
+            ),
+        )
+        eligible = {
+            str(item.get("symbol", "")).upper()
+            for item in exchange_info.get("symbols", [])
+            if str(item.get("status", "")).upper() == "TRADING"
+            and str(item.get("quoteAsset", "")).upper() == "USDT"
+            and bool(item.get("isSpotTradingAllowed", True))
+        }
+        ranked = []
+        for ticker in tickers if isinstance(tickers, list) else []:
+            symbol = str(ticker.get("symbol", "")).upper()
+            if symbol not in eligible:
+                continue
+            try:
+                quote_volume = float(ticker.get("quoteVolume", 0.0))
+            except (TypeError, ValueError):
+                continue
+            if quote_volume > 0:
+                ranked.append((quote_volume, symbol))
+        ranked.sort(reverse=True)
+        return [symbol for _, symbol in ranked[:limit]]
+
     async def get_market_tick(self, symbol: str) -> MarketTick | None:
         symbol = symbol.upper()
         if self.account.mode == "PAPER":
