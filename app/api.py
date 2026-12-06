@@ -27,6 +27,7 @@ from .runtime import build_binance_runtime, start_binance_runtime, stop_binance_
 from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
+from .market_intelligence import MarketIntelligenceService
 
 settings = Settings()
 accounts = AccountManager()
@@ -259,6 +260,21 @@ async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"
         "volume": tick.volume,
         "timestamp": tick.timestamp.isoformat(),
     }
+
+@app.get("/market-intelligence")
+async def market_intelligence(_: dict = Depends(require_scope("read"))):
+    managed = accounts.accounts.get(settings.binance_account_id)
+    if managed is None:
+        raise HTTPException(status_code=404, detail="Binance account is not registered")
+    service = MarketIntelligenceService(
+        candle_provider=managed.adapter.get_candles,
+        symbols=sorted(settings.symbols),
+    )
+    result = await service.snapshot()
+    if not result["markets"]:
+        raise HTTPException(status_code=503, detail="No market intelligence data is currently available")
+    return result
+
 
 @app.get("/portfolio")
 async def portfolio(_: dict = Depends(require_scope("read"))):
