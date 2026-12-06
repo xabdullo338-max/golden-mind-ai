@@ -67,6 +67,7 @@ def build_binance_runtime(
         mode=mode,
         initial_quote_balance=settings.initial_balance_usdt,
         reconciliation_symbols=tuple(sorted(settings.symbols)),
+        market_data_base_url=settings.binance_market_data_url,
     )
     accounts.register(adapter)
 
