@@ -22,10 +22,12 @@ class BinanceAdapter(BrokerAdapter):
     def __init__(self, account_id: str, api_key: str = "", api_secret: str = "",
                  base_url: str = "https://testnet.binance.vision", mode: str = "PAPER",
                  initial_quote_balance: float = 300.0, timeout_seconds: float = 10.0,
-                 reconciliation_symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT")):
+                 reconciliation_symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT"),
+                 market_data_base_url: str = "https://api.binance.com"):
         self.account = BrokerAccount(account_id, "BINANCE", mode)
         self.api_key, self.api_secret = api_key, api_secret
         self.base_url = base_url.rstrip("/")
+        self.market_data_base_url = market_data_base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.reconciliation_symbols = tuple(s.upper() for s in reconciliation_symbols if s.strip())
         self._paper_cash = float(initial_quote_balance)
@@ -46,7 +48,8 @@ class BinanceAdapter(BrokerAdapter):
         return f"{query}&signature={signature}"
 
     async def _request(self, method: str, path: str, *, signed: bool = False,
-                       params: dict[str, Any] | None = None):
+                       params: dict[str, Any] | None = None,
+                       base_url: str | None = None):
         if signed and not self.api_key:
             raise BinanceAPIError("API key is required for authenticated Binance mode")
         if signed and time.monotonic() - self._last_server_time_sync > 300:
@@ -58,7 +61,7 @@ class BinanceAdapter(BrokerAdapter):
 
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             for attempt in range(max_attempts):
-                url = f"{self.base_url}{path}"
+                url = f"{(base_url or self.base_url).rstrip('/')}{path}"
                 if signed:
                     url += "?" + self._signed_query(params)
                 else:
@@ -214,14 +217,16 @@ class BinanceAdapter(BrokerAdapter):
         ]
 
     async def get_candles(self, symbol: str, interval: str = "1m", limit: int = 100) -> list[dict[str, Any]]:
+        """Fetch public candles independently of account mode and trade credentials.
+
+        PAPER uses the public Binance market-data host by default, while order
+        execution remains isolated behind the configured execution host and gates.
+        """
         symbol = symbol.upper()
-        if self.account.mode == "PAPER":
-            return []
-        if not self.api_key:
-            return []
         rows = await self._request(
             "GET", "/api/v3/klines",
             params={"symbol": symbol, "interval": interval, "limit": max(20, min(int(limit), 1000))},
+            base_url=self.market_data_base_url,
         )
         return [
             {
