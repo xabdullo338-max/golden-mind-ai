@@ -60,3 +60,40 @@ def test_service_isolates_symbol_failure() -> None:
     assert result["unavailable"][0]["symbol"] == "BADUSDT"
     assert result["macro_news"]["status"] == "NOT_CONNECTED"
     assert result["execution"] == "DISABLED_BY_THIS_MODULE"
+
+
+
+def test_paper_adapter_fetches_public_candles_without_api_credentials() -> None:
+    from app.brokers.binance import BinanceAdapter
+
+    adapter = BinanceAdapter(
+        account_id="PAPER-TEST",
+        mode="PAPER",
+        api_key="",
+        api_secret="",
+        market_data_base_url="https://api.binance.com",
+    )
+    captured = {}
+
+    async def fake_request(method, path, *, signed=False, params=None, base_url=None):
+        captured.update({
+            "method": method,
+            "path": path,
+            "signed": signed,
+            "params": params,
+            "base_url": base_url,
+        })
+        return [[
+            1, "100", "102", "99", "101", "123",
+            2, "0", 0, "0", "0", "0"
+        ]]
+
+    adapter._request = fake_request
+    result = asyncio.run(adapter.get_candles("btcusdt", "1h", 60))
+
+    assert len(result) == 1
+    assert result[0]["close"] == 101.0
+    assert captured["method"] == "GET"
+    assert captured["path"] == "/api/v3/klines"
+    assert captured["signed"] is False
+    assert captured["base_url"] == "https://api.binance.com"
