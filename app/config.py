@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     binance_api_key: str = ""
     binance_api_secret: str = ""
     binance_base_url: str = "https://testnet.binance.vision"
+    # Public read-only market data host; independent of TESTNET/LIVE execution.
+    binance_market_data_url: str = "https://api.binance.com"
 
     def validate_binance_runtime(self) -> None:
         if self.scalping_target_trades_per_hour > self.scalping_max_trades_per_hour:
