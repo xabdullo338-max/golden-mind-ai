@@ -34,10 +34,10 @@ The production application entrypoint is `app.main:app`, which imports the unifi
 
 Authenticated read-only endpoint: `GET /market-intelligence`.
 
-It evaluates configured Binance Spot symbols using 1-hour candles and returns
+It discovers the top liquid active Binance Spot USDT pairs from public exchange metadata and 24-hour quote volume (up to 30 by default), then evaluates them using 1-hour candles and returns
 24-hour return, SMA20/SMA50 trend, realized volatility, relative volume, 24-hour
 high/low, and a conservative context label (`WATCH_BUY`, `WATCH_SELL`, `WAIT`,
-or `BLOCK`). The module never submits orders. Macro/news data is explicitly
+or `BLOCK`). PAPER mode reads public mainnet market data independently from the configured execution host; no API key is required for this read-only feed. The module never submits orders. Macro/news data is explicitly
 reported as `NOT_CONNECTED` until a verified provider is configured.
 
 ### Local run
