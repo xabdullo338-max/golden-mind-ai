@@ -121,3 +121,28 @@ def test_market_universe_uses_active_spot_usdt_pairs_ranked_by_quote_volume() ->
     adapter._request = fake_request
     symbols = asyncio.run(adapter.get_market_universe(limit=2))
     assert symbols == ["ETHUSDT", "BTCUSDT"]
+
+def test_service_bounds_parallel_candle_requests() -> None:
+    async def run_test():
+        active = 0
+        peak = 0
+
+        async def provider(symbol: str, interval: str, limit: int):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return [c.__dict__ for c in candles_for([100.0 + i for i in range(60)])]
+
+        service = MarketIntelligenceService(
+            provider,
+            [f"COIN{i}USDT" for i in range(8)],
+            max_concurrency=2,
+        )
+        result = await service.snapshot()
+        assert len(result["markets"]) == 8
+        assert result["unavailable"] == []
+        assert peak == 2
+
+    asyncio.run(run_test())
