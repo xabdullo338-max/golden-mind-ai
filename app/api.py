@@ -266,11 +266,25 @@ async def market_intelligence(_: dict = Depends(require_scope("read"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
+    try:
+        symbols = await managed.adapter.get_market_universe(
+            limit=settings.market_intelligence_max_symbols
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Binance public market universe is unavailable") from exc
+    if not symbols:
+        raise HTTPException(status_code=503, detail="No eligible Binance Spot USDT markets were returned")
     service = MarketIntelligenceService(
         candle_provider=managed.adapter.get_candles,
-        symbols=sorted(settings.symbols),
+        symbols=symbols,
     )
     result = await service.snapshot()
+    result["universe"] = {
+        "source": "Binance Spot public exchangeInfo + 24h ticker",
+        "selection": "highest quote-volume active USDT pairs",
+        "requested_limit": settings.market_intelligence_max_symbols,
+        "returned_symbols": len(symbols),
+    }
     if not result["markets"]:
         raise HTTPException(status_code=503, detail="No market intelligence data is currently available")
     return result
