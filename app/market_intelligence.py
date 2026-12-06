@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict, dataclass
 from math import sqrt
 from statistics import mean, pstdev
 from typing import Awaitable, Callable, Sequence
-import asyncio
 
 from .strategy_engine import Candle
 
