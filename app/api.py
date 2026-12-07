@@ -434,6 +434,12 @@ async def test_order(payload: OrderIn, _: dict = Depends(require_scope("trade"))
             metadata=payload.metadata,
         )
         account_id = payload.metadata.get("account_id") or settings.binance_account_id
+        managed = accounts.accounts.get(str(account_id))
+        if managed is not None and managed.adapter.account.mode.upper() == "LIVE":
+            raise HTTPException(
+                status_code=403,
+                detail="Direct order endpoint is disabled for LIVE; use the guarded strategy runner",
+            )
         return await order_router.route(str(account_id), order)
     except (ValueError, KeyError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
