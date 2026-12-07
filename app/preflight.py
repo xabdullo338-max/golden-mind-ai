@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlparse
 from typing import Any
 
 
@@ -23,9 +24,17 @@ def validate_runtime_preflight(settings: Any) -> PreflightResult:
     if mode == "LIVE":
         checks["live_enabled"] = bool(getattr(settings, "live_trading_enabled", False))
         checks["live_authorized"] = bool(getattr(settings, "live_trading_authorized", False))
-        checks["production_endpoint"] = "testnet.binance.vision" not in str(
-            getattr(settings, "binance_base_url", "")
-        ).lower()
+        live_url = urlparse(str(getattr(settings, "binance_base_url", "")))
+        checks["production_endpoint"] = (
+            live_url.scheme == "https"
+            and live_url.hostname in {
+                "api.binance.com",
+                "api1.binance.com",
+                "api2.binance.com",
+                "api3.binance.com",
+                "api4.binance.com",
+            }
+        )
         checks["credentials_present"] = bool(
             getattr(settings, "binance_api_key", "") and
             getattr(settings, "binance_api_secret", "")
@@ -35,7 +44,7 @@ def validate_runtime_preflight(settings: Any) -> PreflightResult:
         if not checks["live_authorized"]:
             errors.append("LIVE trading is not explicitly authorized")
         if not checks["production_endpoint"]:
-            errors.append("LIVE mode cannot use Binance TESTNET endpoint")
+            errors.append("LIVE mode requires an official HTTPS Binance Spot API host")
         if not checks["credentials_present"]:
             errors.append("LIVE mode requires Binance API credentials")
 
