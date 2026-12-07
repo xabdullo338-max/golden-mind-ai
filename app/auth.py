@@ -19,6 +19,8 @@ def _secret() -> str:
     value = os.getenv("GMAI_JWT_SECRET", "").strip()
     if not value:
         raise RuntimeError("GMAI_JWT_SECRET is not configured")
+    if len(value.encode("utf-8")) < 32:
+        raise RuntimeError("GMAI_JWT_SECRET must be at least 32 bytes")
     return value
 
 
