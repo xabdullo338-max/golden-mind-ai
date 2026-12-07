@@ -171,13 +171,26 @@ class OrderRouter:
         if managed is None:
             raise RuntimeError(f"Unknown account {account_id}")
 
+        live = managed.adapter.account.mode.upper() == "LIVE"
+        if live and (
+            self.execution_gate is None
+            or self.portfolio_state is None
+            or self.risk_engine is None
+            or self.risk_snapshot_provider is None
+            or self.market_tick_provider is None
+        ):
+            raise RuntimeError(
+                "LIVE execution requires the complete gate, reconciled portfolio, "
+                "risk engine, risk snapshot and fresh market-data stack"
+            )
+
         if self.execution_gate is not None:
             confirmed = (
                 self.portfolio_state.is_confirmed(account_id)
                 if self.portfolio_state is not None
                 else False
             )
-            live = managed.adapter.account.mode == "LIVE"
+            live = managed.adapter.account.mode.upper() == "LIVE"
             self.execution_gate.assert_ready(
                 account_enabled=managed.enabled,
                 state_confirmed=confirmed,
