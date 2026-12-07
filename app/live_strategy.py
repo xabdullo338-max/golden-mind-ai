@@ -194,20 +194,50 @@ class LiveStrategyRunner:
                     if not hasattr(adapter, "place_protective_oco"):
                         raise RuntimeError("broker does not support protective exits")
                     try:
+                        # Binance may charge commission in the base asset. Protect
+                        # only the amount the account can actually sell, not gross
+                        # executedQty, and normalize it to the broker's market lot.
+                        base_asset = symbol.removesuffix("USDT")
+                        free_balance = await adapter.get_free_balance(base_asset)
+                        sellable_qty = min(executed_qty, float(free_balance))
+                        if sellable_qty <= 0:
+                            raise RuntimeError(
+                                f"BUY filled but no free {base_asset} balance is available"
+                            )
+                        sellable_qty = await adapter.normalize_order_quantity(
+                            symbol, sellable_qty, order_type="MARKET"
+                        )
+                        if sellable_qty <= 0:
+                            raise RuntimeError(
+                                f"BUY filled but sellable {base_asset} quantity is below market lot minimum"
+                            )
+
+                        # Re-read the market after the fill. Never submit a
+                        # protective bracket using a stale pre-BUY quote.
+                        protection_tick = await adapter.get_market_tick(symbol)
+                        if protection_tick is None or protection_tick.price <= 0:
+                            raise RuntimeError("fresh market price unavailable after BUY")
+                        if not (stop < protection_tick.price < target):
+                            raise RuntimeError(
+                                "BUY filled but strategy protection levels no longer bracket current market price"
+                            )
+
                         oco_client_id = f"GMAI-OCO-{symbol}-{candle_timestamp}"
                         oco_result = await adapter.place_protective_oco(
                             symbol,
-                            executed_qty,
+                            sellable_qty,
                             stop_price=stop,
                             take_profit_price=target,
                             client_order_id=oco_client_id,
-                            current_price=tick.price,
+                            current_price=protection_tick.price,
                         )
                         broker_order_list_id = None
                         if isinstance(oco_result, dict):
                             raw_order_list_id = oco_result.get("orderListId")
                             if raw_order_list_id not in (None, "", -1):
                                 broker_order_list_id = str(raw_order_list_id)
+                        if broker_order_list_id is None:
+                            raise RuntimeError("Binance did not confirm a protective OCO order-list ID")
                         execution_coordinator = getattr(
                             self.router, "execution_coordinator", None
                         )
@@ -216,7 +246,7 @@ class LiveStrategyRunner:
                                 account_id=account_id,
                                 broker=adapter.account.broker,
                                 symbol=symbol,
-                                quantity=executed_qty,
+                                quantity=sellable_qty,
                                 stop_price=stop,
                                 take_profit_price=target,
                                 client_order_id=oco_client_id,
@@ -243,22 +273,64 @@ class LiveStrategyRunner:
                 self.last_candles[symbol] = candle_timestamp
 
             elif decision.signal == Signal.SELL and held > 1e-12:
-                quantity = min(held, self.settings.live_max_order_notional_usdt / tick.price)
-                if quantity <= 0:
-                    continue
-                order = OrderRequest(
-                    client_order_id=f"GMAI-{symbol}-SELL-{int(datetime.now(timezone.utc).timestamp()*1000)}",
-                    symbol=symbol,
-                    side=OrderSide.SELL,
-                    quantity=quantity,
-                    metadata={
-                        "current_price": tick.price,
-                        "strategy": "adaptive_ensemble_1m_exit",
-                        "regime": decision.regime.value,
-                        "model_score": decision.model_score,
-                        "confidence": decision.confidence,
-                    },
-                )
-                await self.router.route(account_id, order)
-                self.trade_limiter.record()
-                self.last_candles[symbol] = candle_timestamp
+                try:
+                    # Release bot-managed OCO-locked Spot balance first. The
+                    # adapter refuses to cancel user-created OCO lists and
+                    # verifies that all symbol OCOs are gone before SELL.
+                    if not hasattr(adapter, "cancel_protective_ocos_for_symbol"):
+                        raise RuntimeError("broker cannot safely release protective OCO orders")
+                    await adapter.cancel_protective_ocos_for_symbol(symbol)
+
+                    base_asset = symbol.removesuffix("USDT")
+                    free_balance = await adapter.get_free_balance(base_asset)
+                    sellable_qty = min(
+                        held,
+                        float(free_balance),
+                        self.settings.live_max_order_notional_usdt / tick.price,
+                    )
+                    if sellable_qty <= 0:
+                        raise RuntimeError(
+                            f"no free {base_asset} balance is available after OCO cancellation"
+                        )
+                    quantity = await adapter.normalize_order_quantity(
+                        symbol, sellable_qty, order_type="MARKET"
+                    )
+                    if quantity <= 0:
+                        raise RuntimeError(
+                            f"sellable {base_asset} quantity is below Binance market lot minimum"
+                        )
+
+                    order = OrderRequest(
+                        client_order_id=f"GMAI-{symbol}-SELL-{int(datetime.now(timezone.utc).timestamp()*1000)}",
+                        symbol=symbol,
+                        side=OrderSide.SELL,
+                        quantity=quantity,
+                        metadata={
+                            "current_price": tick.price,
+                            "strategy": "adaptive_ensemble_1m_exit",
+                            "regime": decision.regime.value,
+                            "model_score": decision.model_score,
+                            "confidence": decision.confidence,
+                        },
+                    )
+                    result = await self.router.route(account_id, order) or {}
+                    executed_qty = float(
+                        result.get("executedQty") or result.get("executed_qty") or 0.0
+                    )
+                    status = str(result.get("status") or "").upper()
+                    if status != "FILLED" or executed_qty + 1e-12 < quantity:
+                        raise RuntimeError(
+                            f"SELL requires reconciliation: status={status or 'UNKNOWN'} "
+                            f"executedQty={executed_qty} requestedQty={quantity}"
+                        )
+                    self.trade_limiter.record()
+                    self.last_candles[symbol] = candle_timestamp
+                except Exception as exc:
+                    if self.router.emergency is not None:
+                        await self.router.emergency.freeze_account(
+                            account_id,
+                            f"SELL/OCO lifecycle failed for {symbol}: {exc}",
+                        )
+                    raise RuntimeError(
+                        f"SELL/OCO lifecycle failed for {symbol}; account frozen"
+                    ) from exc
