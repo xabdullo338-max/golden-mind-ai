@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from math import isfinite
 from typing import Callable
 
 from .strategy_engine import Candle, Signal, StrategyDecision
@@ -59,6 +60,15 @@ def run_backtest(
     """
     if len(candles) < 2:
         raise ValueError("at least two candles are required")
+    numeric_parameters = {
+        "initial_cash": initial_cash,
+        "risk_per_trade_pct": risk_per_trade_pct,
+        "max_position_pct": max_position_pct,
+        "fee_pct": fee_pct,
+        "slippage_pct": slippage_pct,
+    }
+    if any(not isfinite(float(value)) for value in numeric_parameters.values()):
+        raise ValueError("all backtest parameters must be finite")
     if initial_cash <= 0:
         raise ValueError("initial_cash must be positive")
     if not 0 < risk_per_trade_pct <= 100:
@@ -67,15 +77,21 @@ def run_backtest(
         raise ValueError("max_position_pct must be in (0, 100]")
     if not 0 <= fee_pct < 10 or not 0 <= slippage_pct < 10:
         raise ValueError("fee_pct and slippage_pct must be in [0, 10)")
+    previous_timestamp: int | None = None
     for candle in candles:
+        values = (candle.open, candle.high, candle.low, candle.close, candle.volume)
         if (
-            candle.open <= 0 or candle.high <= 0 or candle.low <= 0
+            any(not isfinite(float(value)) for value in values)
+            or candle.timestamp < 0
+            or (previous_timestamp is not None and candle.timestamp <= previous_timestamp)
+            or candle.open <= 0 or candle.high <= 0 or candle.low <= 0
             or candle.close <= 0 or candle.volume < 0
             or candle.high < max(candle.open, candle.close)
             or candle.low > min(candle.open, candle.close)
             or candle.high < candle.low
         ):
-            raise ValueError("invalid OHLCV candle")
+            raise ValueError("invalid OHLCV candle or non-increasing timestamp")
+        previous_timestamp = candle.timestamp
 
     cash = float(initial_cash)
     quantity = 0.0
@@ -132,31 +148,38 @@ def run_backtest(
                     close_position(bar.open, bar.timestamp, "STRATEGY_EXIT")
         else:
             decision = strategy(previous)
-            if decision.signal == Signal.BUY and decision.stop_price is not None:
+            if decision.signal == Signal.BUY:
+                if decision.stop_price is None or not isfinite(float(decision.stop_price)):
+                    raise ValueError("BUY signal requires a finite stop_price")
+                if decision.take_profit_price is not None and not isfinite(float(decision.take_profit_price)):
+                    raise ValueError("take_profit_price must be finite when provided")
                 fill = bar.open * (1.0 + slippage_pct / 100.0)
-                if 0 < decision.stop_price < fill:
-                    equity = cash
-                    risk_budget = equity * risk_per_trade_pct / 100.0
-                    risk_per_unit = fill - decision.stop_price
-                    risk_quantity = risk_budget / risk_per_unit
-                    notional_quantity = equity * max_position_pct / 100.0 / fill
-                    affordable_quantity = cash / (fill * (1.0 + fee_pct / 100.0))
-                    quantity = min(risk_quantity, notional_quantity, affordable_quantity)
-                    if quantity > 0:
-                        entry_price = fill
-                        entry_timestamp = bar.timestamp
-                        entry_fee = quantity * fill * fee_pct / 100.0
-                        cash -= quantity * fill + entry_fee
-                        stop_price = decision.stop_price
-                        target_price = decision.take_profit_price
-                        # The entry bar can also hit a protective level. Do not
-                        # defer this check until the next candle.
-                        stop_hit = bar.low <= stop_price
-                        target_hit = target_price is not None and bar.high >= target_price
-                        if stop_hit:
-                            close_position(min(bar.open, stop_price), bar.timestamp, "STOP_LOSS")
-                        elif target_hit:
-                            close_position(target_price, bar.timestamp, "TAKE_PROFIT")
+                if not 0 < decision.stop_price < fill:
+                    raise ValueError("BUY stop_price must be positive and below the entry fill")
+                if decision.take_profit_price is not None and decision.take_profit_price <= fill:
+                    raise ValueError("BUY take_profit_price must be above the entry fill")
+                equity = cash
+                risk_budget = equity * risk_per_trade_pct / 100.0
+                risk_per_unit = fill - decision.stop_price
+                risk_quantity = risk_budget / risk_per_unit
+                notional_quantity = equity * max_position_pct / 100.0 / fill
+                affordable_quantity = cash / (fill * (1.0 + fee_pct / 100.0))
+                quantity = min(risk_quantity, notional_quantity, affordable_quantity)
+                if quantity > 0:
+                    entry_price = fill
+                    entry_timestamp = bar.timestamp
+                    entry_fee = quantity * fill * fee_pct / 100.0
+                    cash -= quantity * fill + entry_fee
+                    stop_price = decision.stop_price
+                    target_price = decision.take_profit_price
+                    # The entry bar can also hit a protective level. Do not
+                    # defer this check until the next candle.
+                    stop_hit = bar.low <= stop_price
+                    target_hit = target_price is not None and bar.high >= target_price
+                    if stop_hit:
+                        close_position(min(bar.open, stop_price), bar.timestamp, "STOP_LOSS")
+                    elif target_hit:
+                        close_position(target_price, bar.timestamp, "TAKE_PROFIT")
 
         mark = bar.close
         equity = cash + quantity * mark
