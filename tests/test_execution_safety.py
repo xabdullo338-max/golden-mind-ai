@@ -1,5 +1,9 @@
 import pytest
+from datetime import datetime, timezone
 
+from app.market_data import MarketTick
+from app.risk_engine import RiskEngine
+from app.risk_snapshot import RiskSnapshotProvider
 from app.portfolio import AccountSnapshot
 from app.account_manager import AccountManager
 from app.brokers.base import BrokerAccount, BrokerAdapter
@@ -169,6 +173,11 @@ async def test_live_order_allowed_only_with_both_explicit_gate_flags():
         live_trading_enabled=True,
         live_trading_authorized=True,
     )
+    async def fresh_tick(account_id, symbol):
+        return MarketTick(
+            "BINANCE", symbol, 100.0, datetime.now(timezone.utc)
+        )
+
     router = OrderRouter(
         manager,
         execution_gate=gate,
@@ -182,6 +191,11 @@ async def test_live_order_allowed_only_with_both_explicit_gate_flags():
             daily_start_equity=1000.0,
             open_positions=0,
         ),
+        risk_engine=RiskEngine(),
+        risk_snapshot_provider=RiskSnapshotProvider(
+            daily_start_equity={"A": 1000.0}
+        ),
+        market_tick_provider=fresh_tick,
     )
 
     result = await router.route(
