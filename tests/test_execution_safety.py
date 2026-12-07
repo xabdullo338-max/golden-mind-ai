@@ -239,6 +239,15 @@ async def test_live_order_fails_closed_without_complete_risk_stack():
         manager,
         execution_gate=ExecutionGate(live_trading_enabled=True, live_trading_authorized=True),
         portfolio_state=state,
+        snapshot_provider=lambda account_id: AccountSnapshot(
+            account_id=account_id,
+            equity=1000.0,
+            cash=1000.0,
+            realized_pnl=0.0,
+            unrealized_pnl=0.0,
+            daily_start_equity=1000.0,
+            open_positions=0,
+        ),
     )
     with pytest.raises(RuntimeError, match="complete gate"):
         await router.route("A", OrderRequest("live-no-risk-stack", "BTCUSDT", OrderSide.BUY, 0.001))
