@@ -213,3 +213,18 @@ async def test_live_order_remains_blocked_when_gate_flag_is_false():
 
     with pytest.raises(RuntimeError, match="Live execution is not enabled"):
         await router.route("A", OrderRequest("live3", "BTCUSDT", OrderSide.BUY, 0.001))
+
+
+@pytest.mark.asyncio
+async def test_live_order_fails_closed_without_complete_risk_stack():
+    manager = AccountManager()
+    manager.register(FakeAdapter("LIVE"))
+    state = PortfolioStateManager()
+    state.reconcile("A", "TEST", {"USDT": 1000.0}, [])
+    router = OrderRouter(
+        manager,
+        execution_gate=ExecutionGate(live_trading_enabled=True, live_trading_authorized=True),
+        portfolio_state=state,
+    )
+    with pytest.raises(RuntimeError, match="complete gate"):
+        await router.route("A", OrderRequest("live-no-risk-stack", "BTCUSDT", OrderSide.BUY, 0.001))
