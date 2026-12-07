@@ -155,7 +155,7 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
     adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
     calls = []
 
-    async def fake_normalize(symbol, quantity, *, price=None):
+    async def fake_normalize(symbol, quantity, *, price=None, order_type="MARKET"):
         assert symbol == "BTCUSDT"
         return 0.001
 
@@ -189,7 +189,7 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
 async def test_protective_oco_rejects_unconfirmed_order_list(monkeypatch):
     adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
 
-    async def fake_normalize(symbol, quantity, *, price=None):
+    async def fake_normalize(symbol, quantity, *, price=None, order_type="MARKET"):
         return quantity
 
     async def fake_request(method, path, *, signed=False, params=None):
