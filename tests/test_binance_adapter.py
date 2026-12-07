@@ -159,11 +159,15 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
         assert symbol == "BTCUSDT"
         return 0.001
 
+    async def fake_price(symbol, price, side):
+        return price
+
     async def fake_request(method, path, *, signed=False, params=None):
         calls.append((method, path, signed, params))
         return {"orderListId": 123, "contingencyType": "OCO", "listStatusType": "EXEC_STARTED"}
 
     monkeypatch.setattr(adapter, "normalize_order_quantity", fake_normalize)
+    monkeypatch.setattr(adapter, "normalize_limit_price", fake_price)
     monkeypatch.setattr(adapter, "_request", fake_request)
 
     result = await adapter.place_protective_oco(
@@ -192,10 +196,14 @@ async def test_protective_oco_rejects_unconfirmed_order_list(monkeypatch):
     async def fake_normalize(symbol, quantity, *, price=None, order_type="MARKET"):
         return quantity
 
+    async def fake_price(symbol, price, side):
+        return price
+
     async def fake_request(method, path, *, signed=False, params=None):
         return {"listStatusType": "EXEC_STARTED"}
 
     monkeypatch.setattr(adapter, "normalize_order_quantity", fake_normalize)
+    monkeypatch.setattr(adapter, "normalize_limit_price", fake_price)
     monkeypatch.setattr(adapter, "_request", fake_request)
 
     with pytest.raises(BinanceAPIError, match="did not confirm protective OCO"):
@@ -343,3 +351,59 @@ async def test_public_market_data_request_never_sends_api_key_header(monkeypatch
 
     assert "X-MBX-APIKEY" not in observed["headers"]
     assert "sensitive-api-key" not in str(observed)
+
+
+@pytest.mark.asyncio
+async def test_protective_oco_rejects_quantity_rounding_that_leaves_dust_unprotected(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+
+    async def fake_normalize(symbol, quantity, *, price=None, order_type="MARKET"):
+        return 0.009
+
+    async def fake_price(symbol, price, side):
+        return price
+
+    async def fake_request(*args, **kwargs):
+        raise AssertionError("OCO must not be submitted for a partially protected position")
+
+    monkeypatch.setattr(adapter, "normalize_order_quantity", fake_normalize)
+    monkeypatch.setattr(adapter, "normalize_limit_price", fake_price)
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    with pytest.raises(BinanceAPIError, match="leave part of the Spot position unprotected"):
+        await adapter.place_protective_oco(
+            "BTCUSDT", 0.0095, stop_price=90.0, take_profit_price=110.0,
+            current_price=100.0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_protective_oco_normalizes_stop_and_take_profit_to_tick_size(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    captured = {}
+
+    async def fake_normalize(symbol, quantity, *, price=None, order_type="MARKET"):
+        return quantity
+
+    async def fake_price(symbol, price, side):
+        if price == 90.03:
+            return 90.05
+        if price == 110.02:
+            return 110.05
+        return price
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        captured.update(params)
+        return {"orderListId": 123, "contingencyType": "OCO", "listStatusType": "EXEC_STARTED"}
+
+    monkeypatch.setattr(adapter, "normalize_order_quantity", fake_normalize)
+    monkeypatch.setattr(adapter, "normalize_limit_price", fake_price)
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    await adapter.place_protective_oco(
+        "BTCUSDT", 0.01, stop_price=90.03, take_profit_price=110.02,
+        current_price=100.0,
+    )
+
+    assert captured["belowStopPrice"] == pytest.approx(90.05)
+    assert captured["abovePrice"] == pytest.approx(110.05)
