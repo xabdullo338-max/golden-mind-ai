@@ -314,3 +314,32 @@ async def test_limit_price_rounding_respects_side_and_tick_size(monkeypatch):
     monkeypatch.setattr(adapter, "get_symbol_filters", fake_filters)
     assert await adapter.normalize_limit_price("BTCUSDT", 100.03, "BUY") == pytest.approx(100.0)
     assert await adapter.normalize_limit_price("BTCUSDT", 100.03, "SELL") == pytest.approx(100.05)
+
+
+@pytest.mark.asyncio
+async def test_public_market_data_request_never_sends_api_key_header(monkeypatch):
+    adapter = BinanceAdapter(
+        "BINANCE-TEST",
+        api_key="sensitive-api-key",
+        api_secret="sensitive-api-secret",
+        mode="TESTNET",
+        market_data_base_url="https://api.binance.com",
+    )
+    observed = {}
+
+    async def fake_request(self, method, url, *, headers=None, **kwargs):
+        observed["url"] = url
+        observed["headers"] = headers
+        return type(
+            "Response",
+            (),
+            {"status_code": 200, "json": lambda self: {"serverTime": 123}},
+        )()
+
+    monkeypatch.setattr("app.brokers.binance.httpx.AsyncClient.request", fake_request)
+    await adapter._request(
+        "GET", "/api/v3/time", base_url=adapter.market_data_base_url
+    )
+
+    assert "X-MBX-APIKEY" not in observed["headers"]
+    assert "sensitive-api-key" not in str(observed)
