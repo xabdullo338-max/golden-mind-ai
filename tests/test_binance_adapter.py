@@ -422,7 +422,7 @@ async def test_cancel_protective_ocos_for_symbol_cancels_bot_list_and_verifies_a
     async def fake_request(method, path, *, signed=False, params=None):
         calls.append((method, path, params))
         if path == "/api/v3/openOrderList":
-            if any(item[1] == "DELETE" for item in calls):
+            if any(item[0] == "DELETE" for item in calls):
                 return []
             return list(active)
         if path == "/api/v3/orderList" and method == "DELETE":
