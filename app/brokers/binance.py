@@ -55,7 +55,9 @@ class BinanceAdapter(BrokerAdapter):
         if signed and time.monotonic() - self._last_server_time_sync > 300:
             await self._sync_server_clock()
         params = params or {}
-        headers = {"X-MBX-APIKEY": self.api_key}
+        # Never disclose account credentials to public market-data hosts.
+        # Binance requires this header only for signed/private endpoints.
+        headers = {"X-MBX-APIKEY": self.api_key} if signed else {}
         retryable = method.upper() == "GET"
         max_attempts = 3 if retryable else (2 if signed else 1)
 
