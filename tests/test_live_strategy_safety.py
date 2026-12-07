@@ -38,6 +38,17 @@ class FakeAdapter:
             raise RuntimeError(self.oco_error)
         return {"status": "OPEN", "orderListId": "OCO-1"}
 
+    async def get_free_balance(self, asset):
+        return 0.499
+
+    async def normalize_order_quantity(self, symbol, quantity, *, order_type="MARKET"):
+        return float(quantity)
+
+    async def cancel_protective_ocos_for_symbol(self, symbol):
+        self.cancel_calls = getattr(self, "cancel_calls", [])
+        self.cancel_calls.append(symbol)
+        return ["OCO-OLD"]
+
     async def get_market_tick(self, symbol):
         return MarketTick(
             broker="BINANCE",
@@ -171,7 +182,8 @@ async def test_filled_buy_establishes_protective_oco():
     )
     await runner.step(adapter, "A")
     assert len(adapter.oco_calls) == 1
-    assert adapter.oco_calls[0]["quantity"] == pytest.approx(0.5)
+    assert adapter.oco_calls[0]["quantity"] == pytest.approx(0.499)
+    assert adapter.oco_calls[0]["current_price"] == pytest.approx(105.9)
     assert adapter.oco_calls[0]["stop_price"] == pytest.approx(100.0)
     assert adapter.oco_calls[0]["take_profit_price"] == pytest.approx(110.0)
     assert coordinator.calls[0]["client_order_id"].startswith("GMAI-OCO-BTCUSDT-")
@@ -199,3 +211,99 @@ async def test_filled_buy_freezes_account_when_protective_oco_fails():
     assert len(emergency.frozen) == 1
     assert emergency.frozen[0][0] == "A"
     assert "OCO placement failed" in emergency.frozen[0][1]
+
+
+class SellStrategy(AdaptiveEnsembleStrategy):
+    def evaluate(self, candles):
+        return AdaptiveDecision(
+            signal=Signal.SELL,
+            confidence=0.9,
+            stop_price=100.0,
+            take_profit_price=110.0,
+            regime=MarketRegime.TREND_UP,
+            model_score=0.8,
+        )
+
+
+@pytest.mark.asyncio
+async def test_sell_cancels_bot_oco_then_uses_free_balance_and_confirms_fill():
+    adapter = FakeAdapter()
+    emergency = FakeEmergency()
+    router = FakeRouter(
+        result={"status": "FILLED", "executedQty": 0.499},
+        emergency=emergency,
+    )
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 900.0}, [{"asset": "BTC", "quantity": 0.5}])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision",
+                          scalping_max_spread_pct=0.2),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=SellStrategy(),
+    )
+
+    await runner.step(adapter, "A")
+
+    assert adapter.cancel_calls == ["BTCUSDT"]
+    assert len(router.calls) == 1
+    assert router.calls[0][1].side.value == "SELL"
+    assert router.calls[0][1].quantity == pytest.approx(0.499)
+    assert emergency.frozen == []
+
+
+@pytest.mark.asyncio
+async def test_sell_freezes_account_when_oco_cancel_or_verification_fails():
+    class UnsafeAdapter(FakeAdapter):
+        async def cancel_protective_ocos_for_symbol(self, symbol):
+            raise RuntimeError("OCO still active")
+
+    adapter = UnsafeAdapter()
+    emergency = FakeEmergency()
+    router = FakeRouter(
+        result={"status": "FILLED", "executedQty": 0.5},
+        emergency=emergency,
+    )
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 900.0}, [{"asset": "BTC", "quantity": 0.5}])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision",
+                          scalping_max_spread_pct=0.2),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=SellStrategy(),
+    )
+
+    with pytest.raises(RuntimeError, match="account frozen"):
+        await runner.step(adapter, "A")
+
+    assert router.calls == []
+    assert len(emergency.frozen) == 1
+
+
+@pytest.mark.asyncio
+async def test_sell_freezes_account_when_broker_reports_partial_fill():
+    adapter = FakeAdapter()
+    emergency = FakeEmergency()
+    router = FakeRouter(
+        result={"status": "PARTIALLY_FILLED", "executedQty": 0.2},
+        emergency=emergency,
+    )
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 900.0}, [{"asset": "BTC", "quantity": 0.5}])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision",
+                          scalping_max_spread_pct=0.2),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=SellStrategy(),
+    )
+
+    with pytest.raises(RuntimeError, match="account frozen"):
+        await runner.step(adapter, "A")
+
+    assert len(router.calls) == 1
+    assert len(emergency.frozen) == 1
