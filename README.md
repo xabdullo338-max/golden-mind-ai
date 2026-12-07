@@ -21,7 +21,7 @@ The production application entrypoint is `app.main:app`, which imports the unifi
 - Scalping signal engine with trade-rate ceiling
 - Risk engine with per-trade and daily-loss limits
 - Paper broker foundation
-- Automated tests
+- Fee/slippage-aware historical backtesting engine with next-bar fills and conservative stop/target simulation\n- Automated tests
 
 ### Risk defaults
 - Initial paper balance: $300
@@ -30,7 +30,7 @@ The production application entrypoint is `app.main:app`, which imports the unifi
 - Max open positions: 3
 - Live trading: disabled
 
-### Market intelligence
+### Historical backtesting\n\n`app.backtesting.run_backtest` evaluates a strategy against OHLCV candles without placing orders. Signals are generated from completed prior candles and filled on the next candle open. The simulator includes configurable fees and slippage, risk-based position sizing, notional caps, stop-loss/take-profit handling, conservative stop-first behavior when both barriers are touched in one candle, and return/drawdown/win-rate/profit-factor metrics. This is a research tool, not evidence of future profitability.\n\n## Market intelligence
 
 Authenticated read-only endpoint: `GET /market-intelligence`.
 
