@@ -29,7 +29,7 @@ class BacktestResult:
     net_return_pct: float
     max_drawdown_pct: float
     win_rate_pct: float
-    profit_factor: float
+    profit_factor: float | None
     total_trades: int
     trades: tuple[BacktestTrade, ...]
     equity_curve: tuple[float, ...]
@@ -177,7 +177,7 @@ def run_backtest(
     wins = sum(1 for trade in trades if trade.net_pnl > 0)
     gross_profit = sum(trade.net_pnl for trade in trades if trade.net_pnl > 0)
     gross_loss = abs(sum(trade.net_pnl for trade in trades if trade.net_pnl < 0))
-    profit_factor = gross_profit / gross_loss if gross_loss > 0 else (float("inf") if gross_profit > 0 else 0.0)
+    profit_factor = gross_profit / gross_loss if gross_loss > 0 else (None if gross_profit > 0 else 0.0)
     return BacktestResult(
         initial_cash=initial_cash,
         final_equity=final_equity,
