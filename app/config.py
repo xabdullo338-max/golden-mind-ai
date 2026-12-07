@@ -1,4 +1,5 @@
 from pydantic import Field
+from urllib.parse import urlparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +60,19 @@ class Settings(BaseSettings):
             raise ValueError("TESTNET mode requires Binance Spot Testnet base URL")
         if mode == "LIVE" and "testnet.binance.vision" in base:
             raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
+        if mode == "LIVE":
+            parsed = urlparse(self.binance_base_url)
+            allowed_hosts = {
+                "api.binance.com",
+                "api1.binance.com",
+                "api2.binance.com",
+                "api3.binance.com",
+                "api4.binance.com",
+            }
+            if parsed.scheme != "https" or parsed.hostname not in allowed_hosts:
+                raise ValueError(
+                    "LIVE mode requires an official HTTPS Binance Spot API host"
+                )
         if mode == "LIVE" and not self.live_trading_enabled:
             raise ValueError("LIVE mode requires live_trading_enabled=true")
         if mode == "LIVE" and not self.live_trading_authorized:
