@@ -172,7 +172,7 @@ async def test_protective_oco_uses_sell_stop_and_take_profit(monkeypatch):
 
     result = await adapter.place_protective_oco(
         "BTCUSDT",
-        0.0012,
+        0.001,
         stop_price=90000,
         take_profit_price=92000,
         client_order_id="GMAI-OCO-1",
