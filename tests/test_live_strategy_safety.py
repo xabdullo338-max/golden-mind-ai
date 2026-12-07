@@ -238,7 +238,7 @@ async def test_sell_cancels_bot_oco_then_uses_free_balance_and_confirms_fill():
     runner = LiveStrategyRunner(
         settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
                           binance_account_id="A", binance_base_url="https://testnet.binance.vision",
-                          scalping_max_spread_pct=0.2),
+                          scalping_max_spread_pct=0.2, live_max_order_notional_usdt=1000.0),
         accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
         risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
         strategy=SellStrategy(),
@@ -270,7 +270,7 @@ async def test_sell_freezes_account_when_oco_cancel_or_verification_fails():
     runner = LiveStrategyRunner(
         settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
                           binance_account_id="A", binance_base_url="https://testnet.binance.vision",
-                          scalping_max_spread_pct=0.2),
+                          scalping_max_spread_pct=0.2, live_max_order_notional_usdt=1000.0),
         accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
         risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
         strategy=SellStrategy(),
@@ -296,7 +296,7 @@ async def test_sell_freezes_account_when_broker_reports_partial_fill():
     runner = LiveStrategyRunner(
         settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
                           binance_account_id="A", binance_base_url="https://testnet.binance.vision",
-                          scalping_max_spread_pct=0.2),
+                          scalping_max_spread_pct=0.2, live_max_order_notional_usdt=1000.0),
         accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
         risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
         strategy=SellStrategy(),
