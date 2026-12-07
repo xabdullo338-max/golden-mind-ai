@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from dataclasses import replace
 
 from app.backtesting import run_backtest
 from app.strategy_engine import Candle, Signal, StrategyDecision
@@ -76,4 +77,44 @@ def test_backtest_rejects_invalid_candles_and_parameters():
             bars([(100, 101, 99, 100), (100, 101, 99, 100)]),
             OneShotLong(),
             max_position_pct=0,
+        )
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_backtest_rejects_non_finite_market_data_and_parameters(bad_value):
+    valid = bars([(100, 101, 99, 100), (100, 101, 99, 100)])
+    invalid_candle = [valid[0], replace(valid[1], close=bad_value)]
+    with pytest.raises(ValueError, match="invalid OHLCV"):
+        run_backtest(invalid_candle, OneShotLong())
+
+    with pytest.raises(ValueError, match="parameters must be finite"):
+        run_backtest(valid, OneShotLong(), initial_cash=bad_value)
+
+
+def test_backtest_rejects_non_increasing_candle_timestamps():
+    candles = bars([(100, 101, 99, 100), (100, 101, 99, 100)])
+    candles[1] = replace(candles[1], timestamp=candles[0].timestamp)
+    with pytest.raises(ValueError, match="non-increasing timestamp"):
+        run_backtest(candles, OneShotLong())
+
+
+def test_backtest_rejects_invalid_protective_levels():
+    class InvalidStop:
+        def __call__(self, history):
+            return StrategyDecision(Signal.BUY, 0.9, stop_price=float("nan"), take_profit_price=110.0)
+
+    with pytest.raises(ValueError, match="finite stop_price"):
+        run_backtest(
+            bars([(100, 101, 99, 100), (100, 101, 99, 100)]),
+            InvalidStop(),
+        )
+
+    class InvalidTarget:
+        def __call__(self, history):
+            return StrategyDecision(Signal.BUY, 0.9, stop_price=95.0, take_profit_price=99.0)
+
+    with pytest.raises(ValueError, match="above the entry fill"):
+        run_backtest(
+            bars([(100, 101, 99, 100), (100, 101, 99, 100)]),
+            InvalidTarget(),
         )
