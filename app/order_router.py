@@ -172,17 +172,6 @@ class OrderRouter:
             raise RuntimeError(f"Unknown account {account_id}")
 
         live = managed.adapter.account.mode.upper() == "LIVE"
-        if live and (
-            self.execution_gate is None
-            or self.portfolio_state is None
-            or self.risk_engine is None
-            or self.risk_snapshot_provider is None
-            or self.market_tick_provider is None
-        ):
-            raise RuntimeError(
-                "LIVE execution requires the complete gate, reconciled portfolio, "
-                "risk engine, risk snapshot and fresh market-data stack"
-            )
 
         if self.execution_gate is not None:
             confirmed = (
@@ -202,6 +191,18 @@ class OrderRouter:
                 live_authorized=(
                     (not live) or self.execution_gate.live_trading_authorized
                 ),
+            )
+
+        if live and (
+            self.execution_gate is None
+            or self.portfolio_state is None
+            or self.risk_engine is None
+            or self.risk_snapshot_provider is None
+            or self.market_tick_provider is None
+        ):
+            raise RuntimeError(
+                "LIVE execution requires the complete gate, reconciled portfolio, "
+                "risk engine, risk snapshot and fresh market-data stack"
             )
 
         if self.risk_engine is not None:
