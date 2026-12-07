@@ -593,6 +593,56 @@ class BinanceAdapter(BrokerAdapter):
             raise BinanceAPIError(f"Binance protective OCO entered unexpected status: {status}")
         return result
 
+    async def cancel_protective_ocos_for_symbol(self, symbol: str) -> list[str]:
+        """Cancel this bot's active protective OCOs for a symbol and verify release.
+
+        User-created/manual OCO lists are never canceled automatically. If one
+        exists on the same symbol, fail closed so the strategy cannot sell
+        against funds that another workflow may own.
+        """
+        symbol = symbol.upper()
+        active = await self.get_protective_order_lists()
+        if active is None:
+            raise BinanceAPIError("Unable to inspect active Binance OCO order-lists")
+
+        matching = [
+            item for item in active
+            if str(item.get("symbol", "")).upper() == symbol
+        ]
+        bot_lists: list[dict[str, Any]] = []
+        for item in matching:
+            client_id = str(item.get("listClientOrderId") or "")
+            if not client_id.startswith("GMAI-OCO-"):
+                raise BinanceAPIError(
+                    f"Unmanaged OCO order-list is active for {symbol}; refusing automatic SELL"
+                )
+            bot_lists.append(item)
+
+        canceled: list[str] = []
+        for item in bot_lists:
+            order_list_id = item.get("orderListId")
+            if order_list_id in (None, "", -1):
+                raise BinanceAPIError(
+                    f"Bot OCO order-list for {symbol} has no broker orderListId"
+                )
+            await self.cancel_protective_oco(str(order_list_id))
+            canceled.append(str(order_list_id))
+
+        remaining = await self.get_protective_order_lists()
+        if remaining is None:
+            raise BinanceAPIError(
+                "Unable to verify Binance OCO cancellation; refusing SELL"
+            )
+        still_active = [
+            item for item in remaining
+            if str(item.get("symbol", "")).upper() == symbol
+        ]
+        if still_active:
+            raise BinanceAPIError(
+                f"Active OCO order-list remains for {symbol} after cancellation"
+            )
+        return canceled
+
     async def cancel_protective_oco(self, order_list_id: str) -> dict[str, Any]:
         """Cancel an active Binance OCO order-list by orderListId."""
         if not order_list_id:
