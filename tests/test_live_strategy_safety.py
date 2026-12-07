@@ -307,3 +307,30 @@ async def test_sell_freezes_account_when_broker_reports_partial_fill():
 
     assert len(router.calls) == 1
     assert len(emergency.frozen) == 1
+
+
+@pytest.mark.asyncio
+async def test_sell_preserves_oco_when_full_position_exceeds_order_notional_cap():
+    adapter = FakeAdapter()
+    emergency = FakeEmergency()
+    router = FakeRouter(
+        result={"status": "FILLED", "executedQty": 0.1},
+        emergency=emergency,
+    )
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 900.0}, [{"asset": "BTC", "quantity": 0.5}])
+    runner = LiveStrategyRunner(
+        settings=Settings(trading_mode="TESTNET", allowed_symbols="BTCUSDT",
+                          binance_account_id="A", binance_base_url="https://testnet.binance.vision",
+                          scalping_max_spread_pct=0.2, live_max_order_notional_usdt=20.0),
+        accounts=FakeAccounts(adapter), router=router, portfolio_state=state,
+        risk_engine=RiskEngine(max_spread_pct=1.0), market_data=MarketDataStore(),
+        strategy=SellStrategy(),
+    )
+
+    await runner.step(adapter, "A")
+
+    # The active OCO is not canceled, and no partial unprotected SELL is sent.
+    assert getattr(adapter, "cancel_calls", []) == []
+    assert router.calls == []
+    assert emergency.frozen == []
