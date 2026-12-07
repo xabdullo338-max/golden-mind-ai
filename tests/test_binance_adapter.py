@@ -407,3 +407,75 @@ async def test_protective_oco_normalizes_stop_and_take_profit_to_tick_size(monke
 
     assert captured["belowStopPrice"] == pytest.approx(90.05)
     assert captured["abovePrice"] == pytest.approx(110.05)
+
+
+@pytest.mark.asyncio
+async def test_cancel_protective_ocos_for_symbol_cancels_bot_list_and_verifies_absence(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    active = [{
+        "symbol": "BTCUSDT",
+        "orderListId": 77,
+        "listClientOrderId": "GMAI-OCO-BTCUSDT-123",
+    }]
+    calls = []
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path, params))
+        if path == "/api/v3/openOrderList":
+            if any(item[1] == "DELETE" for item in calls):
+                return []
+            return list(active)
+        if path == "/api/v3/orderList" and method == "DELETE":
+            return {"orderListId": 77, "listStatusType": "ALL_DONE"}
+        raise AssertionError(f"unexpected Binance request: {method} {path}")
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+    canceled = await adapter.cancel_protective_ocos_for_symbol("BTCUSDT")
+
+    assert canceled == ["77"]
+    assert [call[1] for call in calls] == [
+        "/api/v3/openOrderList", "/api/v3/orderList", "/api/v3/openOrderList"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cancel_protective_ocos_refuses_manual_oco_lists(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    calls = []
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path))
+        return [{
+            "symbol": "BTCUSDT",
+            "orderListId": 88,
+            "listClientOrderId": "MANUAL-USER-OCO",
+        }]
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    with pytest.raises(BinanceAPIError, match="Unmanaged OCO"):
+        await adapter.cancel_protective_ocos_for_symbol("BTCUSDT")
+
+    assert calls == [("GET", "/api/v3/openOrderList")]
+
+
+@pytest.mark.asyncio
+async def test_cancel_protective_ocos_fails_if_order_list_remains_active(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    active = [{
+        "symbol": "BTCUSDT",
+        "orderListId": 77,
+        "listClientOrderId": "GMAI-OCO-BTCUSDT-123",
+    }]
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        if path == "/api/v3/openOrderList":
+            return list(active)
+        if path == "/api/v3/orderList" and method == "DELETE":
+            return {"orderListId": 77, "listStatusType": "ALL_DONE"}
+        raise AssertionError(f"unexpected Binance request: {method} {path}")
+
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    with pytest.raises(BinanceAPIError, match="remains for BTCUSDT"):
+        await adapter.cancel_protective_ocos_for_symbol("BTCUSDT")
