@@ -199,7 +199,14 @@ async def test_live_order_allowed_only_with_both_explicit_gate_flags():
     )
 
     result = await router.route(
-        "A", OrderRequest("live2-authorized", "BTCUSDT", OrderSide.BUY, 0.001)
+        "A",
+        OrderRequest(
+            "live2-authorized",
+            "BTCUSDT",
+            OrderSide.BUY,
+            0.001,
+            metadata={"current_price": 100.0, "stop_price": 95.0, "take_profit_price": 110.0},
+        ),
     )
     assert result["status"] == "FILLED"
 
@@ -251,3 +258,38 @@ async def test_live_order_fails_closed_without_complete_risk_stack():
     )
     with pytest.raises(RuntimeError, match="complete gate"):
         await router.route("A", OrderRequest("live-no-risk-stack", "BTCUSDT", OrderSide.BUY, 0.001))
+
+
+@pytest.mark.asyncio
+async def test_live_buy_requires_stop_loss_and_take_profit_levels():
+    manager = AccountManager()
+    manager.register(FakeAdapter("LIVE"))
+    state = PortfolioStateManager()
+    state.reconcile("A", "TEST", {"USDT": 1000.0}, [])
+
+    async def fresh_tick(account_id, symbol):
+        return MarketTick("BINANCE", symbol, 100.0, datetime.now(timezone.utc))
+
+    router = OrderRouter(
+        manager,
+        execution_gate=ExecutionGate(live_trading_enabled=True, live_trading_authorized=True),
+        portfolio_state=state,
+        snapshot_provider=lambda account_id: AccountSnapshot(
+            account_id=account_id,
+            equity=1000.0,
+            cash=1000.0,
+            realized_pnl=0.0,
+            unrealized_pnl=0.0,
+            daily_start_equity=1000.0,
+            open_positions=0,
+        ),
+        risk_engine=RiskEngine(),
+        risk_snapshot_provider=RiskSnapshotProvider(daily_start_equity={"A": 1000.0}),
+        market_tick_provider=fresh_tick,
+    )
+
+    with pytest.raises(RuntimeError, match="requires both stop-loss and take-profit"):
+        await router.route(
+            "A",
+            OrderRequest("live-unprotected-buy", "BTCUSDT", OrderSide.BUY, 0.001),
+        )
