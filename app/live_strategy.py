@@ -273,6 +273,14 @@ class LiveStrategyRunner:
                 self.last_candles[symbol] = candle_timestamp
 
             elif decision.signal == Signal.SELL and held > 1e-12:
+                # Never cancel full-position protection for a capped partial
+                # exit. A partial SELL would require immediate OCO replacement;
+                # until that lifecycle is implemented atomically, preserve the
+                # existing protective order and wait for a signal the account
+                # can close within the configured per-order notional cap.
+                if held * tick.price > self.settings.live_max_order_notional_usdt + 1e-9:
+                    self.last_candles[symbol] = candle_timestamp
+                    continue
                 try:
                     # Release bot-managed OCO-locked Spot balance first. The
                     # adapter refuses to cancel user-created OCO lists and
