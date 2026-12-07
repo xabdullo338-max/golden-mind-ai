@@ -41,3 +41,37 @@ def test_live_preflight_rejects_testnet_endpoint():
 def test_paper_preflight_is_valid_without_credentials():
     result = validate_runtime_preflight(Settings(trading_mode="PAPER"))
     assert result.ok
+
+
+def test_live_preflight_rejects_untrusted_or_non_https_api_host():
+    for url in (
+        "http://api.binance.com",
+        "https://example.com",
+        "https://api.binance.com.attacker.invalid",
+    ):
+        result = validate_runtime_preflight(
+            Settings(
+                trading_mode="LIVE",
+                live_trading_enabled=True,
+                live_trading_authorized=True,
+                binance_base_url=url,
+                binance_api_key="k",
+                binance_api_secret="s",
+            )
+        )
+        assert not result.ok
+        assert "LIVE mode requires an official HTTPS Binance Spot API host" in result.errors
+
+
+def test_live_settings_reject_untrusted_api_host():
+    import pytest
+
+    with pytest.raises(ValueError, match="official HTTPS Binance Spot API host"):
+        Settings(
+            trading_mode="LIVE",
+            live_trading_enabled=True,
+            live_trading_authorized=True,
+            binance_base_url="https://example.com",
+            binance_api_key="k",
+            binance_api_secret="s",
+        )
