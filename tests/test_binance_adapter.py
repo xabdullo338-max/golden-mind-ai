@@ -229,3 +229,88 @@ async def test_paper_free_balance_uses_simulated_available_funds():
     await adapter.place_order("BTCUSDT", "BUY", 0.001, price=100)
     assert await adapter.get_free_balance("USDT") == pytest.approx(99.9)
     assert await adapter.get_free_balance("BTC") == pytest.approx(0.001)
+
+
+@pytest.mark.asyncio
+async def test_market_order_uses_market_lot_size_and_metadata_reference_price(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+    calls = []
+
+    async def fake_filters(symbol):
+        return {
+            "LOT_SIZE": {"minQty": "0.001", "maxQty": "1000", "stepSize": "0.001"},
+            "MARKET_LOT_SIZE": {"minQty": "0.01", "maxQty": "1000", "stepSize": "0.01"},
+            "MIN_NOTIONAL": {"minNotional": "10", "applyToMarket": True},
+        }
+
+    async def fake_request(method, path, *, signed=False, params=None):
+        calls.append((method, path, params))
+        return {"status": "FILLED", "executedQty": params["quantity"]}
+
+    monkeypatch.setattr(adapter, "get_symbol_filters", fake_filters)
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    result = await adapter.place_order(
+        "BTCUSDT", "BUY", 0.019,
+        metadata={"current_price": 1000.0},
+    )
+
+    assert result["status"] == "FILLED"
+    assert calls[0][2]["quantity"] == pytest.approx(0.01)
+
+
+@pytest.mark.asyncio
+async def test_market_order_rejects_min_notional_using_strategy_market_price(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+
+    async def fake_filters(symbol):
+        return {
+            "MARKET_LOT_SIZE": {"minQty": "0.0001", "maxQty": "1000", "stepSize": "0.0001"},
+            "MIN_NOTIONAL": {"minNotional": "10", "applyToMarket": True},
+        }
+
+    async def fake_request(*args, **kwargs):
+        raise AssertionError("broker order must not be sent")
+
+    monkeypatch.setattr(adapter, "get_symbol_filters", fake_filters)
+    monkeypatch.setattr(adapter, "_request", fake_request)
+
+    with pytest.raises(BinanceAPIError, match="minimum 10"):
+        await adapter.place_order(
+            "BTCUSDT", "BUY", 0.001,
+            metadata={"current_price": 1000.0},
+        )
+
+
+@pytest.mark.asyncio
+async def test_market_min_notional_respects_apply_to_market_false(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+
+    async def fake_filters(symbol):
+        return {
+            "MARKET_LOT_SIZE": {"minQty": "0.0001", "maxQty": "1000", "stepSize": "0.0001"},
+            "MIN_NOTIONAL": {"minNotional": "10", "applyToMarket": False},
+        }
+
+    monkeypatch.setattr(adapter, "get_symbol_filters", fake_filters)
+    assert await adapter.normalize_order_quantity(
+        "BTCUSDT", 0.001, price=100.0, order_type="MARKET"
+    ) == pytest.approx(0.001)
+
+
+@pytest.mark.asyncio
+async def test_limit_price_rounding_respects_side_and_tick_size(monkeypatch):
+    adapter = BinanceAdapter("BINANCE-TEST", "key", "secret", mode="TESTNET")
+
+    async def fake_filters(symbol):
+        return {
+            "PRICE_FILTER": {
+                "minPrice": "0.01",
+                "maxPrice": "1000000",
+                "tickSize": "0.05",
+            }
+        }
+
+    monkeypatch.setattr(adapter, "get_symbol_filters", fake_filters)
+    assert await adapter.normalize_limit_price("BTCUSDT", 100.03, "BUY") == pytest.approx(100.0)
+    assert await adapter.normalize_limit_price("BTCUSDT", 100.03, "SELL") == pytest.approx(100.05)
