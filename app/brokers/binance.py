@@ -535,11 +535,34 @@ class BinanceAdapter(BrokerAdapter):
         if not self._execution_allowed():
             raise BinanceAPIError("Execution is disabled for this account mode")
 
-        quantity = await self.normalize_order_quantity(
+        requested_quantity = Decimal(str(quantity))
+        normalized_quantity = await self.normalize_order_quantity(
             symbol, quantity, price=take_profit_price, order_type="OCO"
         )
-        if quantity <= 0:
+        quantity_decimal = Decimal(str(normalized_quantity))
+        if quantity_decimal <= 0:
             raise ValueError("protective quantity is below broker minimum")
+        if quantity_decimal < requested_quantity:
+            raise BinanceAPIError(
+                "Protective OCO quantity would leave part of the Spot position unprotected"
+            )
+        quantity = float(quantity_decimal)
+
+        # Binance requires prices aligned to PRICE_FILTER tickSize. Round
+        # SELL prices upward so the take-profit is not weakened and the stop
+        # is not moved farther away from the current market.
+        take_profit_price = await self.normalize_limit_price(
+            symbol, take_profit_price, "SELL"
+        )
+        stop_price = await self.normalize_limit_price(
+            symbol, stop_price, "SELL"
+        )
+        if current_price is not None and not (
+            stop_price < current_price < take_profit_price
+        ):
+            raise BinanceAPIError(
+                "tick-size normalization made protective OCO prices invalid"
+            )
 
         # For a long Spot position, use a market-triggered STOP_LOSS leg.
         # This avoids the additional stop-limit fill risk if price gaps through
