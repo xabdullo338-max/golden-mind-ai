@@ -11,7 +11,7 @@ import httpx
 from .base import BrokerAdapter, BrokerAccount
 from ..market_data import MarketTick
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_UP
 
 class BinanceAPIError(RuntimeError):
     pass
@@ -133,13 +133,18 @@ class BinanceAdapter(BrokerAdapter):
         self._symbol_filters_cache[symbol] = (now, filters)
         return filters
 
-    async def normalize_order_quantity(self, symbol: str, quantity: float, price: float | None = None) -> float:
+    async def normalize_order_quantity(self, symbol: str, quantity: float, price: float | None = None, *, order_type: str = "MARKET") -> float:
         if quantity <= 0:
             raise ValueError("quantity must be positive")
         if self.account.mode == "PAPER":
             return float(quantity)
         filters = await self.get_symbol_filters(symbol)
-        lot = filters.get("LOT_SIZE") or filters.get("MARKET_LOT_SIZE")
+        normalized_type = order_type.upper()
+        lot = (
+            filters.get("MARKET_LOT_SIZE") or filters.get("LOT_SIZE")
+            if normalized_type == "MARKET"
+            else filters.get("LOT_SIZE")
+        )
         if lot:
             step = Decimal(str(lot.get("stepSize", "0")))
             minimum = Decimal(str(lot.get("minQty", "0")))
@@ -152,14 +157,40 @@ class BinanceAdapter(BrokerAdapter):
             if maximum > 0 and q > maximum:
                 raise BinanceAPIError(f"Order quantity {quantity} exceeds Binance maxQty {maximum} for {symbol}")
             quantity = float(q)
-        notional_filter = filters.get("MIN_NOTIONAL") or filters.get("NOTIONAL")
-        if notional_filter and price is not None:
+        notional_filter = filters.get("NOTIONAL") or filters.get("MIN_NOTIONAL")
+        enforce_minimum = True
+        if normalized_type == "MARKET" and notional_filter:
+            market_flag = (
+                notional_filter.get("applyMinToMarket", notional_filter.get("applyToMarket", True))
+            )
+            enforce_minimum = bool(market_flag)
+        if notional_filter and price is not None and enforce_minimum:
             min_notional = Decimal(str(notional_filter.get("minNotional", "0")))
             if min_notional > 0 and Decimal(str(quantity)) * Decimal(str(price)) < min_notional:
                 raise BinanceAPIError(
                     f"Order notional is below Binance minimum {min_notional} USDT for {symbol}"
                 )
         return quantity
+
+    async def normalize_limit_price(self, symbol: str, price: float, side: str) -> float:
+        if price <= 0:
+            raise ValueError("limit price must be positive")
+        filters = await self.get_symbol_filters(symbol)
+        price_filter = filters.get("PRICE_FILTER")
+        if not price_filter:
+            return float(price)
+        value = Decimal(str(price))
+        tick = Decimal(str(price_filter.get("tickSize", "0")))
+        minimum = Decimal(str(price_filter.get("minPrice", "0")))
+        maximum = Decimal(str(price_filter.get("maxPrice", "0")))
+        if tick > 0:
+            rounding = ROUND_DOWN if side.upper() == "BUY" else ROUND_UP
+            value = (value / tick).to_integral_value(rounding=rounding) * tick
+        if minimum > 0 and value < minimum:
+            raise BinanceAPIError(f"Limit price is below Binance minPrice {minimum} for {symbol}")
+        if maximum > 0 and value > maximum:
+            raise BinanceAPIError(f"Limit price exceeds Binance maxPrice {maximum} for {symbol}")
+        return float(value)
 
     async def get_server_time(self) -> int:
         return int((await self._request("GET", "/api/v3/time"))["serverTime"])
@@ -437,8 +468,16 @@ class BinanceAdapter(BrokerAdapter):
 
         if not self._execution_allowed():
             raise BinanceAPIError("Execution is disabled for this account mode")
-        reference_price = kwargs.get("price") or kwargs.get("limit_price")
-        quantity = await self.normalize_order_quantity(symbol, quantity, price=reference_price)
+        metadata = kwargs.get("metadata") or {}
+        reference_price = (
+            kwargs.get("price")
+            or kwargs.get("limit_price")
+            or metadata.get("current_price")
+            or metadata.get("expected_fill_price")
+        )
+        quantity = await self.normalize_order_quantity(
+            symbol, quantity, price=reference_price, order_type=order_type
+        )
         params = {"symbol": symbol, "side": side, "type": order_type, "quantity": quantity}
         if client_id:
             params["newClientOrderId"] = client_id
@@ -446,7 +485,9 @@ class BinanceAdapter(BrokerAdapter):
             if kwargs.get("limit_price") is None:
                 raise ValueError("limit_price is required for LIMIT orders")
             params["timeInForce"] = kwargs.get("time_in_force", "GTC")
-            params["price"] = kwargs["limit_price"]
+            params["price"] = await self.normalize_limit_price(
+                symbol, float(kwargs["limit_price"]), side
+            )
         return await self._request("POST", "/api/v3/order", signed=True, params=params)
 
     async def place_protective_oco(
@@ -493,7 +534,7 @@ class BinanceAdapter(BrokerAdapter):
             raise BinanceAPIError("Execution is disabled for this account mode")
 
         quantity = await self.normalize_order_quantity(
-            symbol, quantity, price=take_profit_price
+            symbol, quantity, price=take_profit_price, order_type="OCO"
         )
         if quantity <= 0:
             raise ValueError("protective quantity is below broker minimum")
