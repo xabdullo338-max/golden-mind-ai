@@ -204,6 +204,16 @@ class OrderRouter:
                 "LIVE execution requires the complete gate, reconciled portfolio, "
                 "risk engine, risk snapshot and fresh market-data stack"
             )
+        if live and order.side.value == "BUY":
+            metadata = order.metadata or {}
+            stop_price = metadata.get("stop_price")
+            take_profit_price = metadata.get("take_profit_price")
+            if stop_price is None or take_profit_price is None:
+                raise RuntimeError(
+                    "LIVE BUY requires both stop-loss and take-profit protection levels"
+                )
+            if float(stop_price) <= 0 or float(take_profit_price) <= 0:
+                raise RuntimeError("LIVE BUY protection levels must be positive")
 
         if self.risk_engine is not None:
             metadata = order.metadata or {}
