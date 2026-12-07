@@ -149,6 +149,14 @@ def run_backtest(
                         cash -= quantity * fill + entry_fee
                         stop_price = decision.stop_price
                         target_price = decision.take_profit_price
+                        # The entry bar can also hit a protective level. Do not
+                        # defer this check until the next candle.
+                        stop_hit = bar.low <= stop_price
+                        target_hit = target_price is not None and bar.high >= target_price
+                        if stop_hit:
+                            close_position(min(bar.open, stop_price), bar.timestamp, "STOP_LOSS")
+                        elif target_hit:
+                            close_position(target_price, bar.timestamp, "TAKE_PROFIT")
 
         mark = bar.close
         equity = cash + quantity * mark
