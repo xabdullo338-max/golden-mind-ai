@@ -66,12 +66,13 @@ def test_live_preflight_rejects_untrusted_or_non_https_api_host():
 def test_live_settings_reject_untrusted_api_host():
     import pytest
 
+    settings = Settings(
+        trading_mode="LIVE",
+        live_trading_enabled=True,
+        live_trading_authorized=True,
+        binance_base_url="https://example.com",
+        binance_api_key="k",
+        binance_api_secret="s",
+    )
     with pytest.raises(ValueError, match="official HTTPS Binance Spot API host"):
-        Settings(
-            trading_mode="LIVE",
-            live_trading_enabled=True,
-            live_trading_authorized=True,
-            binance_base_url="https://example.com",
-            binance_api_key="k",
-            binance_api_secret="s",
-        )
+        settings.validate_binance_runtime()
