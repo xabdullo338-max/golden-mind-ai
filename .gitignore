@@ -1,0 +1,23 @@
+# Python bytecode and test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Runtime databases and logs (never commit local trading state)
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+*.log
+
+# Local editor and OS files
+.DS_Store
+.vscode/
