@@ -156,7 +156,8 @@ fun GoldenMindApp() {
                         Triple("Bozor", Icons.Default.BarChart, 3),
                         Triple("Risk", Icons.Default.Security, 4),
                         Triple("Telefon", Icons.Default.PhoneAndroid, 5),
-                        Triple("Binance", Icons.Default.Link, 6)
+                        Triple("Binance", Icons.Default.Link, 6),
+                        Triple("Spot savdo", Icons.Default.SwapHoriz, 7)
                     ).forEach { (label, icon, index) ->
                         NavigationBarItem(
                             selected = selected == index,
@@ -180,6 +181,7 @@ fun GoldenMindApp() {
                 3 -> MarketScreen(padding, api)
                 5 -> LocalPaperScreen(onBack = { selected = 0 })
                 6 -> BinanceConnectScreen()
+                7 -> BinanceTradeScreen()
                 else -> RiskScreen(padding, api)
             }
         }
