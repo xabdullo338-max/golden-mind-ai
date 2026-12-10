@@ -2,7 +2,7 @@ name: Build Golden Mind AI Android APK
 
 on:
   push:
-    branches: ["feat/multi-broker-account-orchestration"]
+    branches: ["feat/multi-broker-account-orchestration", "feat/phone-local-paper-mode"]
     paths:
       - "android/**"
       - ".github/workflows/android-apk.yml"
