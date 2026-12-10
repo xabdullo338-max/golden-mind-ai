@@ -42,7 +42,7 @@ class BinanceSpotException(message: String, val httpCode: Int? = null) : Excepti
  */
 class BinanceSpotClient(
     private val credentialStore: BinanceCredentialStore,
-    private val baseUrl: String = "https://api.binance.com"
+    private val baseUrl: String = "https://testnet.binance.vision"
 ) {
     @Volatile private var serverTimeOffsetMs: Long = 0L
 
@@ -201,9 +201,9 @@ class BinanceSpotClient(
     }
 
     /**
-     * Sends a real Binance Spot MARKET order only after an explicit UI confirmation.
+     * Sends a Binance Spot TESTNET MARKET order only after an explicit UI confirmation.
      * BUY amount is quote USDT; SELL amount is base-asset quantity.
-     * This method is not called by the bot automatically in this build.
+     * This method is not called by the bot automatically in this build. Mainnet is intentionally not enabled yet.
      */
     fun submitMarketOrder(
         symbol: String,
