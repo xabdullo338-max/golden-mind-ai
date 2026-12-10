@@ -68,7 +68,7 @@ fun BinanceConnectScreen() {
                 saved = true
                 apiKey = ""
                 secretKey = ""
-                info = "Binance Spot hisobiga xavfsiz ulanish muvaffaqiyatli."
+                info = "Binance Spot TESTNET hisobiga xavfsiz ulanish muvaffaqiyatli."
             } catch (e: Exception) {
                 snapshot = null
                 saved = store.hasCredentials()
@@ -109,8 +109,8 @@ fun BinanceConnectScreen() {
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("BINANCE SPOT", color = amber, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Telefonning o‘zidan to‘g‘ridan-to‘g‘ri API ulanishi", color = muted, fontSize = 12.sp)
+                Text("BINANCE SPOT TESTNET", color = amber, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Telefonning o‘zidan Binance Spot TESTNET API ulanishi", color = muted, fontSize = 12.sp)
             }
         }
         item {
@@ -181,7 +181,7 @@ fun BinanceConnectScreen() {
                         "Binance API yaratishda Read va Spot Trading ruxsatlarini yoqing. Enable Withdrawals o‘chiq bo‘lsin. IP cheklovini yoqish tavsiya etiladi.",
                         color = Color.White, fontSize = 11.sp
                     )
-                    Text("Hozircha bu bo‘lim faqat hisobni o‘qiydi. Haqiqiy order yuborish tugmasi hali yoqilmagan.", color = amber, fontSize = 11.sp)
+                    Text("Bu TESTNET hisobidir: haqiqiy pul ishlatilmaydi. Mainnet LIVE rejimi xavfsizlik va sinovlardan keyin alohida ochiladi.", color = amber, fontSize = 11.sp)
                 }
             }
         }
