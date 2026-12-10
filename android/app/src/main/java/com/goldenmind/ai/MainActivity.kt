@@ -50,7 +50,7 @@ private val GmColors = darkColorScheme(
 )
 
 @Composable
-fun LoginScreen(api: GoldenMindApi, onLoggedIn: () -> Unit) {
+fun LoginScreen(api: GoldenMindApi, onLoggedIn: () -> Unit, onLocalMode: () -> Unit) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -87,6 +87,10 @@ fun LoginScreen(api: GoldenMindApi, onLoggedIn: () -> Unit) {
                     Text(if (busy) "CONNECTING…" else "KIRISH", color = Color.Black, fontWeight = FontWeight.ExtraBold)
                 }
                 Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onLocalMode, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("TELEFONDA SERVERsiz ISHLATISH", color = Green, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(10.dp))
                 Text("TESTNET • API secrets are server-side", color = Muted, fontSize = 10.sp)
             }
         }
@@ -108,6 +112,7 @@ fun GoldenMindApp() {
     val api = remember { GoldenMindApi(context) }
     var selected by remember { mutableIntStateOf(0) }
     var session by remember { mutableStateOf(api.hasSession()) }
+    var localMode by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf<ApiHealth?>(null) }
     var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList())}
     var market by remember { mutableStateOf<MarketTickInfo?>(null) }
@@ -115,8 +120,12 @@ fun GoldenMindApp() {
     var orderHistory by remember { mutableStateOf<List<OrderHistoryInfo>>(emptyList()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     MaterialTheme(colorScheme = GmColors) {
+        if (localMode) {
+            LocalPaperScreen(onBack = { localMode = false })
+            return@MaterialTheme
+        }
         if (!session) {
-            LoginScreen(api) { session = true }
+            LoginScreen(api, onLoggedIn = { session = true }, onLocalMode = { localMode = true })
             return@MaterialTheme
         }
     LaunchedEffect(refreshNonce) {
@@ -145,7 +154,8 @@ fun GoldenMindApp() {
                         Triple("Savdo", Icons.Default.ShowChart, 1),
                         Triple("Bot", Icons.Default.Bolt, 2),
                         Triple("Bozor", Icons.Default.BarChart, 3),
-                        Triple("Risk", Icons.Default.Security, 4)
+                        Triple("Risk", Icons.Default.Security, 4),
+                        Triple("Telefon", Icons.Default.PhoneAndroid, 5)
                     ).forEach { (label, icon, index) ->
                         NavigationBarItem(
                             selected = selected == index,
@@ -167,6 +177,7 @@ fun GoldenMindApp() {
                 1 -> TradeScreen(padding, api, accounts)
                 2 -> RobotScreen(padding, api)
                 3 -> MarketScreen(padding, api)
+                5 -> LocalPaperScreen(onBack = { selected = 0 })
                 else -> RiskScreen(padding, api)
             }
         }
