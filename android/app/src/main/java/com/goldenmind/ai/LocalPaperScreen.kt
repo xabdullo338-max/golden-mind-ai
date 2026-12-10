@@ -49,6 +49,7 @@ private data class LocalWallet(
     val trades: Int = 0,
     val lastCandle: Long = 0L,
     val startEquity: Double = 300.0,
+    val positionSymbol: String = "BTCUSDT",
     val lastAction: String = "Signal kutilmoqda"
 )
 
@@ -62,6 +63,7 @@ private fun loadWallet(context: Context): LocalWallet {
         trades = p.getInt("trades", 0),
         lastCandle = p.getLong("last_candle", 0L),
         startEquity = p.getFloat("start_equity", 300f).toDouble(),
+        positionSymbol = p.getString("position_symbol", "BTCUSDT") ?: "BTCUSDT",
         lastAction = p.getString("last_action", "Signal kutilmoqda") ?: "Signal kutilmoqda"
     )
 }
@@ -75,6 +77,7 @@ private fun saveWallet(context: Context, w: LocalWallet) {
         .putInt("trades", w.trades)
         .putLong("last_candle", w.lastCandle)
         .putFloat("start_equity", w.startEquity.toFloat())
+        .putString("position_symbol", w.positionSymbol)
         .putString("last_action", w.lastAction)
         .apply()
 }
@@ -138,6 +141,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
         return w.copy(
             cash = w.cash - notional, quantity = qty, cost = notional,
             trades = w.trades + 1, lastCandle = m.candleTime,
+            positionSymbol = m.symbol,
             lastAction = "PAPER BUY • ${m.symbol}"
         ) to "BUY"
     }
@@ -147,7 +151,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
         return w.copy(
             cash = w.cash + proceeds, quantity = 0.0, cost = 0.0,
             realized = w.realized + pnl, trades = w.trades + 1,
-            lastCandle = m.candleTime,
+            lastCandle = m.candleTime, positionSymbol = "BTCUSDT",
             lastAction = "PAPER SELL • ${m.symbol} • PnL ${"%.4f".format(Locale.US, pnl)} USDT"
         ) to "SELL"
     }
@@ -158,9 +162,10 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
 @Composable
 fun LocalPaperScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var symbol by remember { mutableStateOf("BTCUSDT") }
+    val initialWallet = remember { loadWallet(context) }
+    var symbol by remember { mutableStateOf(initialWallet.positionSymbol) }
     var market by remember { mutableStateOf<LocalMarket?>(null) }
-    var wallet by remember { mutableStateOf(loadWallet(context)) }
+    var wallet by remember { mutableStateOf(initialWallet) }
     var running by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -254,7 +259,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("BTCUSDT", "ETHUSDT", "SOLUSDT").forEach { pair ->
-                                    FilterChip(selected = symbol == pair, onClick = { symbol = pair }, label = { Text(pair, fontSize = 10.sp) })
+                                    FilterChip(selected = symbol == pair, onClick = { symbol = pair }, enabled = wallet.quantity <= 0.0 || wallet.positionSymbol == pair, label = { Text(pair, fontSize = 10.sp) })
                                 }
                             }
                             error?.let { Text(it, color = LocalRed, fontSize = 11.sp) }
@@ -273,7 +278,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                         Column(Modifier.fillMaxWidth().padding(18.dp)) {
                             Text("Virtual portfolio", color = LocalMuted, fontSize = 12.sp)
                             LocalInfoRow("Cash", "\$" + "%.2f".format(Locale.US, wallet.cash))
-                            LocalInfoRow("Position", "%.6f %s".format(Locale.US, wallet.quantity, symbol))
+                            LocalInfoRow("Position", "%.6f %s".format(Locale.US, wallet.quantity, wallet.positionSymbol))
                             LocalInfoRow("Realized PnL", "%.4f USDT".format(Locale.US, wallet.realized))
                             LocalInfoRow("Unrealized PnL", "%.4f USDT".format(Locale.US, unrealized))
                             LocalInfoRow("Paper trades", wallet.trades.toString())
