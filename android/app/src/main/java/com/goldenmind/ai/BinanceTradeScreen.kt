@@ -45,7 +45,7 @@ fun BinanceTradeScreen() {
         Modifier.fillMaxSize().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("HAQIQIY SPOT SAVDO", color = amber, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Text("BINANCE SPOT TESTNET SAVDO", color = amber, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
         Text("Binance Spot • Market order • Futures/Margin yo‘q", color = muted, fontSize = 12.sp)
         Surface(color = card, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -87,11 +87,11 @@ fun BinanceTradeScreen() {
         }
         Surface(color = Color(0xFF302313), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("DIQQAT: BU HAQIQIY PUL BILAN SAVDO", color = amber, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                Text("Tasdiqlasangiz Binance hisobingizdan real BUY/SELL Market order yuboriladi. Market narxi o‘zgarishi, komissiya va slippage sababli natija kutilganidan farq qilishi mumkin. Bu robotning avtomatik savdosi emas — qo‘lda yuboriladigan order.", color = Color.White, fontSize = 11.sp)
+                Text("TESTNET SINOVI • HAQIQIY PUL ISHLATILMAYDI", color = amber, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                Text("Tasdiqlasangiz Binance Spot TESTNET hisobiga BUY/SELL Market test order yuboriladi. Bu haqiqiy pul ishlatmaydi. Bu robotning avtomatik savdosi emas — qo‘lda yuboriladigan sinov orderi.", color = Color.White, fontSize = 11.sp)
                 Row {
                     Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }, colors = CheckboxDefaults.colors(checkedColor = amber))
-                    Text("Haqiqiy order yuborilishini tushundim va tasdiqlayman.", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+                    Text("TESTNET order yuborilishini tushundim va tasdiqlayman.", color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
                 }
                 Button(
                     onClick = {
@@ -125,7 +125,7 @@ fun BinanceTradeScreen() {
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (side == "BUY") green else red)
                 ) {
-                    Text(if (busy) "ORDER YUBORILMOQDA…" else "HAQIQIY $side ORDER YUBORISH", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                    Text(if (busy) "ORDER YUBORILMOQDA…" else "TESTNET $side ORDER YUBORISH", color = Color.Black, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -145,6 +145,6 @@ fun BinanceTradeScreen() {
                 }
             }
         }
-        Text("Hozircha robot avtomatik ravishda LIVE order yubormaydi. Avval PAPER sinovlari, risk nazorati va order lifecycle tekshiruvi yakunlanadi.", color = muted, fontSize = 10.sp)
+        Text("Bu versiya faqat TESTNET orderlarini yuboradi. Mainnet LIVE uchun PAPER sinovlari, risk nazorati va order lifecycle tekshiruvi yakunlanishi shart.", color = muted, fontSize = 10.sp)
     }
 }
