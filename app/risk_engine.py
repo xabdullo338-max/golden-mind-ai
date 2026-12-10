@@ -151,10 +151,16 @@ class RiskEngine:
                 return RiskDecision(False, "maximum symbol exposure exceeded")
 
         if stop_price is not None:
+            if stop_price <= 0:
+                return RiskDecision(False, "stop price must be positive")
             if order.side == OrderSide.BUY:
-                risk_per_unit = max(0.0, price - stop_price)
+                if stop_price >= price:
+                    return RiskDecision(False, "BUY stop price must be below the current price")
+                risk_per_unit = price - stop_price
             else:
-                risk_per_unit = max(0.0, stop_price - price)
+                if stop_price <= price:
+                    return RiskDecision(False, "SELL stop price must be above the current price")
+                risk_per_unit = stop_price - price
             trade_risk = order.quantity * risk_per_unit
             if trade_risk > snapshot.equity * self.max_risk_per_trade_pct / 100:
                 return RiskDecision(False, "maximum risk per trade exceeded")
