@@ -20,6 +20,8 @@ data class SpotAccountSnapshot(
     val balances: List<SpotBalance>
 )
 
+data class SpotOrderResult(val orderId: Long, val symbol: String, val side: String, val status: String, val executedQuantity: Double, val quoteQuantity: Double)
+
 data class SpotSymbolRules(
     val symbol: String,
     val status: String,
@@ -161,6 +163,107 @@ class BinanceSpotClient(
             minQty = minQty,
             stepSize = stepSize,
             minNotional = minNotional
+        )
+    }
+
+
+    private fun signedPost(path: String, params: List<Pair<String, String>>): JSONObject {
+        val credentials = credentialStore.read()
+            ?: throw BinanceSpotException("Avval Binance API kalitlarini ulang.")
+        if (serverTimeOffsetMs == 0L) syncServerTime()
+        val parts = params.map { "${encode(it.first)}=${encode(it.second)}" }.toMutableList()
+        parts += "recvWindow=5000"
+        parts += "timestamp=${System.currentTimeMillis() + serverTimeOffsetMs}"
+        val unsigned = parts.joinToString("&")
+        val payload = unsigned + "&signature=" + hmacSha256(credentials.secretKey, unsigned)
+        val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            setRequestProperty("X-MBX-APIKEY", credentials.apiKey)
+        }
+        try {
+            connection.outputStream.use { it.write(payload.toByteArray(StandardCharsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val detail = runCatching { JSONObject(body).optString("msg") }.getOrDefault("")
+                throw BinanceSpotException("Buyurtma rad etildi (HTTP $code). $detail", code)
+            }
+            return JSONObject(body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * Sends a real Binance Spot MARKET order only after an explicit UI confirmation.
+     * BUY amount is quote USDT; SELL amount is base-asset quantity.
+     * This method is not called by the bot automatically in this build.
+     */
+    fun submitMarketOrder(
+        symbol: String,
+        side: String,
+        amount: Double,
+        liveConfirmed: Boolean
+    ): SpotOrderResult {
+        if (!liveConfirmed) throw BinanceSpotException("Haqiqiy order uchun alohida tasdiq talab qilinadi.")
+        require(amount.isFinite() && amount > 0.0) { "Miqdor musbat bo‘lishi kerak." }
+        val normalizedSymbol = symbol.uppercase()
+        val normalizedSide = side.uppercase()
+        if (normalizedSide != "BUY" && normalizedSide != "SELL") {
+            throw BinanceSpotException("Faqat BUY yoki SELL Spot order ruxsat etiladi.")
+        }
+        val rules = symbolRules(normalizedSymbol)
+        if (rules.status != "TRADING") throw BinanceSpotException("$normalizedSymbol hozir savdoga ochiq emas.")
+        if (rules.quoteAsset != "USDT") throw BinanceSpotException("Hozircha faqat USDT bilan juftliklar qo‘llab-quvvatlanadi.")
+        val price = publicPrice(normalizedSymbol)
+        val params = mutableListOf(
+            "symbol" to normalizedSymbol,
+            "side" to normalizedSide,
+            "type" to "MARKET",
+            "newOrderRespType" to "FULL"
+        )
+        if (normalizedSide == "BUY") {
+            val quoteAmount = java.math.BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.DOWN)
+            val minNotional = rules.minNotional?.toDoubleOrNull() ?: 5.0
+            if (quoteAmount.toDouble() < minNotional) {
+                throw BinanceSpotException("Minimal order qiymati $minNotional USDT.")
+            }
+            val account = accountSnapshot()
+            val usdtFree = account.balances.firstOrNull { it.asset == "USDT" }?.free ?: 0.0
+            if (quoteAmount.toDouble() > usdtFree) throw BinanceSpotException("USDT erkin balansi yetarli emas.")
+            params += "quoteOrderQty" to quoteAmount.toPlainString()
+        } else {
+            val step = rules.stepSize?.toBigDecimalOrNull()
+                ?: throw BinanceSpotException("Binance LOT_SIZE qoidasi olinmadi.")
+            val raw = java.math.BigDecimal.valueOf(amount)
+            val quantity = raw.divide(step, 0, java.math.RoundingMode.DOWN).multiply(step).stripTrailingZeros()
+            val minQty = rules.minQty?.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+            if (quantity < minQty || quantity.signum() <= 0) {
+                throw BinanceSpotException("Sotish miqdori minimal LOT_SIZE talabiga yetmaydi.")
+            }
+            val minNotional = rules.minNotional?.toDoubleOrNull() ?: 5.0
+            if (quantity.toDouble() * price < minNotional) {
+                throw BinanceSpotException("Order qiymati minimal $minNotional USDT dan kam.")
+            }
+            val account = accountSnapshot()
+            val freeBase = account.balances.firstOrNull { it.asset == rules.baseAsset }?.free ?: 0.0
+            if (quantity.toDouble() > freeBase) throw BinanceSpotException("${rules.baseAsset} erkin balansi yetarli emas.")
+            params += "quantity" to quantity.toPlainString()
+        }
+        val json = signedPost("/api/v3/order", params)
+        return SpotOrderResult(
+            orderId = json.optLong("orderId"),
+            symbol = json.optString("symbol"),
+            side = json.optString("side"),
+            status = json.optString("status"),
+            executedQuantity = json.optString("executedQty", "0").toDoubleOrNull() ?: 0.0,
+            quoteQuantity = json.optString("cummulativeQuoteQty", "0").toDoubleOrNull() ?: 0.0
         )
     }
 }
