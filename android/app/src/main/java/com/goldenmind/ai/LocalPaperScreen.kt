@@ -138,7 +138,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
         return w.copy(
             cash = w.cash - notional, quantity = qty, cost = notional,
             trades = w.trades + 1, lastCandle = m.candleTime,
-            lastAction = "PAPER BUY • \${m.symbol}"
+            lastAction = "PAPER BUY • ${m.symbol}"
         ) to "BUY"
     }
     if (w.quantity > 0.0 && crossDown) {
@@ -148,7 +148,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
             cash = w.cash + proceeds, quantity = 0.0, cost = 0.0,
             realized = w.realized + pnl, trades = w.trades + 1,
             lastCandle = m.candleTime,
-            lastAction = "PAPER SELL • \${m.symbol} • PnL \${"%.4f".format(Locale.US, pnl)} USDT"
+            lastAction = "PAPER SELL • ${m.symbol} • PnL ${"%.4f".format(Locale.US, pnl)} USDT"
         ) to "SELL"
     }
     return w.copy(lastCandle = m.candleTime) to null
