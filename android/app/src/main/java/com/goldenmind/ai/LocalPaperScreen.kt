@@ -126,7 +126,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
     if (m.candleTime <= w.lastCandle) return w to null
     val equity = w.cash + w.quantity * m.price
     if (equity <= w.startEquity * 0.97) {
-        return w.copy(lastCandle = m.candleTime, lastAction = "Kunlik 3% zarar limiti: savdo to‘xtatildi") to "RISK_LIMIT"
+        return w.copy(lastCandle = m.candleTime, lastAction = "Hisob bo‘yicha 3% zarar limiti: savdo to‘xtatildi") to "RISK_LIMIT"
     }
     val crossUp = m.previousFast <= m.previousSlow && m.fast > m.slow
     val crossDown = m.previousFast >= m.previousSlow && m.fast < m.slow
@@ -154,6 +154,7 @@ private fun evaluatePaperSignal(w: LocalWallet, m: LocalMarket): Pair<LocalWalle
     return w.copy(lastCandle = m.candleTime) to null
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalPaperScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -248,7 +249,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(symbol, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(if (market != null) "$" + "%.2f".format(Locale.US, price) else "—",
+                                Text(if (market != null) "\$" + "%.2f".format(Locale.US, price) else "—",
                                     color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
