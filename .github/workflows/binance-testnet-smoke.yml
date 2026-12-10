@@ -27,8 +27,10 @@ jobs:
       BINANCE_TEST_QUOTE_USDT: ${{ inputs.quote_usdt }}
       PYTHONPATH: ${{ github.workspace }}
     steps:
-      - name: Checkout
+      - name: Checkout feature branch code
         uses: actions/checkout@v4
+        with:
+          ref: feat/multi-broker-account-orchestration
 
       - name: Set up Python
         uses: actions/setup-python@v5
