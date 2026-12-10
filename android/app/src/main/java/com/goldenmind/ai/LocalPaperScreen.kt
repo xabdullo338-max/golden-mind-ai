@@ -263,7 +263,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        LocalMetric("Virtual equity", "$" + "%.2f".format(Locale.US, equity), LocalBlue, Modifier.weight(1f))
+                        LocalMetric("Virtual equity", "\$" + "%.2f".format(Locale.US, equity), LocalBlue, Modifier.weight(1f))
                         LocalMetric("Total PnL", (if (totalPnl >= 0) "+" else "") + "%.3f".format(Locale.US, totalPnl),
                             if (totalPnl >= 0) LocalGreen else LocalRed, Modifier.weight(1f))
                     }
@@ -272,7 +272,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                     Surface(shape = RoundedCornerShape(20.dp), color = LocalCard) {
                         Column(Modifier.fillMaxWidth().padding(18.dp)) {
                             Text("Virtual portfolio", color = LocalMuted, fontSize = 12.sp)
-                            LocalInfoRow("Cash", "$" + "%.2f".format(Locale.US, wallet.cash))
+                            LocalInfoRow("Cash", "\$" + "%.2f".format(Locale.US, wallet.cash))
                             LocalInfoRow("Position", "%.6f %s".format(Locale.US, wallet.quantity, symbol))
                             LocalInfoRow("Realized PnL", "%.4f USDT".format(Locale.US, wallet.realized))
                             LocalInfoRow("Unrealized PnL", "%.4f USDT".format(Locale.US, unrealized))
