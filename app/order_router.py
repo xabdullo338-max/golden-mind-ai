@@ -234,6 +234,18 @@ class OrderRouter:
                     (datetime.now(timezone.utc) - timestamp).total_seconds(),
                 )
 
+            if live and order.side.value == "BUY":
+                # The protective bracket must be valid against the fresh broker
+                # quote, not merely present in caller-supplied metadata.
+                stop_price = float((order.metadata or {}).get("stop_price") or 0)
+                take_profit_price = float((order.metadata or {}).get("take_profit_price") or 0)
+                if current_price is None or current_price <= 0:
+                    raise RuntimeError("LIVE BUY requires a fresh positive market price")
+                if not (0 < stop_price < current_price < take_profit_price):
+                    raise RuntimeError(
+                        "LIVE BUY protection must satisfy stop-loss < current price < take-profit"
+                    )
+
             if (
                 market_age is not None
                 and self.risk_engine is not None
