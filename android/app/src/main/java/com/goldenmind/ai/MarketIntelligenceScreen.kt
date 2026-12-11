@@ -57,6 +57,8 @@ fun MarketIntelligenceScreen() {
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var interval by remember { mutableStateOf("15m") }
     var snapshot by remember { mutableStateOf<IndicatorSnapshot?>(null) }
+    var candles by remember { mutableStateOf<List<CandlePoint>>(emptyList()) }
+    var backtest by remember { mutableStateOf<BacktestSummary?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -65,9 +67,16 @@ fun MarketIntelligenceScreen() {
         busy = true
         error = null
         val result = withContext(Dispatchers.IO) {
-            runCatching { MarketIntelligence.analyze(symbol, getCandles(symbol, interval)) }
+            runCatching {
+                val data = getCandles(symbol, interval)
+                MarketIntelligence.analyze(symbol, data) to data
+            }
         }
-        result.onSuccess { snapshot = it }.onFailure { error = it.message }
+        result.onSuccess { pair ->
+            snapshot = pair.first
+            candles = pair.second
+            backtest = runCatching { MarketIntelligence.backtest(pair.second) }.getOrNull()
+        }.onFailure { error = it.message }
         busy = false
     }
 
@@ -132,6 +141,24 @@ fun MarketIntelligenceScreen() {
                         IntelRow("Bollinger lower", s.bollingerLower)
                         IntelRow("ATR 14 %", s.atr14Pct)
                         IntelRow("Volume ratio", s.volumeRatio)
+                    }
+                }
+            }
+            backtest?.let { b ->
+                item {
+                    Surface(color = IntelCard, shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("TARIXIY BACKTEST • 100 SHAM", color = IntelAmber, fontWeight = FontWeight.Bold)
+                            Text("Boshlang‘ich virtual kapital: 1,000 USDT • EMA 9/21 + RSI filtri", color = IntelMuted, fontSize = 10.sp)
+                            IntelRow("Yopilgan savdolar", b.trades.toDouble())
+                            IntelRow("Yutuqli savdolar", b.wins.toDouble())
+                            IntelRow("Zararli savdolar", b.losses.toDouble())
+                            IntelRow("Win rate %", b.winRatePct)
+                            IntelRow("Net PnL %", b.netPnlPct)
+                            IntelRow("Max drawdown %", b.maxDrawdownPct)
+                            IntelRow("Profit factor", b.profitFactor)
+                            Text("Backtest kelajak natijasini kafolatlamaydi; tarixiy ma’lumot va soddalashtirilgan fee/slippage modeliga asoslangan.", color = IntelMuted, fontSize = 10.sp)
+                        }
                     }
                 }
             }
