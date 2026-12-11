@@ -83,19 +83,27 @@ private fun saveWallet(context: Context, w: LocalWallet) {
 }
 
 private fun httpGet(url: String): String {
-    val c = URL(url).openConnection() as HttpURLConnection
-    c.connectTimeout = 7000
-    c.readTimeout = 7000
-    c.setRequestProperty("Accept", "application/json")
-    return try {
-        val code = c.responseCode
-        val stream = if (code in 200..299) c.inputStream else c.errorStream
-        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        if (code !in 200..299) error("Binance HTTP $code")
-        body
-    } finally {
-        c.disconnect()
+    val path = URL(url).file
+    val hosts = listOf("https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com")
+    var lastError: Exception? = null
+    for (host in hosts) {
+        val c = URL(host + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 7000
+        c.readTimeout = 7000
+        c.setRequestProperty("Accept", "application/json")
+        try {
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw IllegalStateException("Binance HTTP $code")
+            return body
+        } catch (e: Exception) {
+            lastError = e
+        } finally {
+            c.disconnect()
+        }
     }
+    throw IllegalStateException("Binance market-data endpointlariga ulanib bo‘lmadi: ${lastError?.message ?: "tarmoq/DNS xatosi"}")
 }
 
 private fun fetchLocalMarket(symbol: String): LocalMarket {
