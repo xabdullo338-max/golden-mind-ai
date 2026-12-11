@@ -34,6 +34,17 @@ data class IndicatorSnapshot(
     val candleTime: Long
 )
 
+
+data class BacktestSummary(
+    val trades: Int,
+    val wins: Int,
+    val losses: Int,
+    val netPnlPct: Double,
+    val maxDrawdownPct: Double,
+    val winRatePct: Double,
+    val profitFactor: Double
+)
+
 object MarketIntelligence {
     private fun ema(values: List<Double>, period: Int): List<Double> {
         require(values.size >= period)
@@ -126,3 +137,69 @@ object MarketIntelligence {
         )
     }
 }
+
+    /**
+     * Educational historical simulation: EMA 9/21 crossover, RSI confirmation,
+     * fixed 0.10% fee per side and 0.05% modeled slippage per side.
+     * It is not a promise of future performance and excludes live execution effects.
+     */
+    fun backtest(candles: List<CandlePoint>, initialQuote: Double = 1000.0): BacktestSummary {
+        require(candles.size >= 60)
+        val closes = candles.map { it.close }
+        val fast = ema(closes, 9)
+        val slow = ema(closes, 21)
+        var cash = initialQuote
+        var quantity = 0.0
+        var entryCost = 0.0
+        var trades = 0
+        var wins = 0
+        var losses = 0
+        var grossProfit = 0.0
+        var grossLoss = 0.0
+        var peak = initialQuote
+        var maxDrawdown = 0.0
+        var lastEquity = initialQuote
+        for (i in 50 until candles.lastIndex) {
+            val window = closes.subList(0, i + 1)
+            val rsiValue = rsi(window)
+            val crossUp = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i] && rsiValue in 50.0..68.0
+            val crossDown = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i]
+            val price = candles[i].close
+            if (quantity == 0.0 && crossUp) {
+                val spend = minOf(cash, initialQuote * 0.10)
+                if (spend >= 5.0) {
+                    quantity = (spend * (1.0 - 0.001)) / (price * (1.0 + 0.0005))
+                    entryCost = spend
+                    cash -= spend
+                }
+            } else if (quantity > 0.0 && crossDown) {
+                val proceeds = quantity * price * (1.0 - 0.001) * (1.0 - 0.0005)
+                val pnl = proceeds - entryCost
+                cash += proceeds
+                trades++
+                if (pnl > 0) { wins++; grossProfit += pnl } else { losses++; grossLoss += -pnl }
+                quantity = 0.0
+                entryCost = 0.0
+            }
+            val equity = cash + quantity * price
+            peak = maxOf(peak, equity)
+            if (peak > 0.0) maxDrawdown = maxOf(maxDrawdown, (peak - equity) / peak * 100.0)
+            lastEquity = equity
+        }
+        if (quantity > 0.0) {
+            val lastPrice = candles.last().close
+            val proceeds = quantity * lastPrice * (1.0 - 0.001) * (1.0 - 0.0005)
+            val pnl = proceeds - entryCost
+            cash += proceeds
+            trades++
+            if (pnl > 0) { wins++; grossProfit += pnl } else { losses++; grossLoss += -pnl }
+            lastEquity = cash
+        }
+        val netPnlPct = (lastEquity - initialQuote) / initialQuote * 100.0
+        return BacktestSummary(
+            trades, wins, losses, netPnlPct, maxDrawdown,
+            if (trades > 0) wins.toDouble() / trades * 100.0 else 0.0,
+            if (grossLoss > 0.0) grossProfit / grossLoss else if (grossProfit > 0.0) Double.POSITIVE_INFINITY else 0.0
+        )
+    }
+
