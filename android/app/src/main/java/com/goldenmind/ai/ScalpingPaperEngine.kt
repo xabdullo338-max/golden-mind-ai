@@ -184,7 +184,7 @@ class ScalpingPaperEngine(
 
     private fun scheduleReconnect() {
         synchronized(lock) {
-            if (!running || scheduler == null || reconnectFuture?.isDone == false) return
+            if (!running || scheduler == null || socket != null || reconnectFuture?.isDone == false) return
             reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(8)
             val delaySeconds = (1L shl (reconnectAttempt - 1)).coerceAtMost(60L)
             status = "Internet tiklanishi kutilmoqda • ${delaySeconds}s"
@@ -204,7 +204,6 @@ class ScalpingPaperEngine(
         socket = null
         scheduler?.shutdownNow()
         scheduler = null
-        client.dispatcher.executorService.shutdown()
         synchronized(lock) {
             connected = false
             status = "To‘xtatildi • virtual balans saqlandi faqat shu sessiyada"
