@@ -26,12 +26,12 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val ScalpBg = Color(0xFF090B10)
-private val ScalpCard = Color(0xFF141821)
-private val ScalpMuted = Color(0xFF929BAA)
+private val ScalpBg = Color(0xFF050812)
+private val ScalpCard = Color(0xFF0D1628)
+private val ScalpMuted = Color(0xFFA9B4C7)
 private val ScalpGreen = Color(0xFF27C997)
 private val ScalpRed = Color(0xFFFF6677)
-private val ScalpAccent = Color(0xFFE7B95A)
+private val ScalpAccent = Color(0xFFFFC62E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,10 +70,10 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                 TopAppBar(
                     title = { Column {
                         Text("Golden Mind AI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("SCALPING PAPER • FON REJIMI", color = ScalpMuted, fontSize = 10.sp)
+                        Text("BINANCE SPOT • PAPER EXECUTION", color = ScalpMuted, fontSize = 9.sp)
                     } },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Orqaga", tint = Color.White) } },
-                    actions = { TextButton(onClick = onLegacyPaper) { Text("Eski PAPER", color = ScalpAccent, fontSize = 11.sp) } },
+                    actions = { Surface(color = ScalpAccent.copy(alpha = .12f), shape = RoundedCornerShape(18.dp)) { Text("PAPER", color = ScalpAccent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold) } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = ScalpBg)
                 )
             }
@@ -90,8 +90,8 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                                 Icon(Icons.Default.Bolt, null, tint = ScalpAccent, modifier = Modifier.size(24.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("Binance Spot bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text("Faqat virtual PAPER savdo • xizmat fonda ishlaydi", color = ScalpMuted, fontSize = 11.sp)
+                                    Text("SCALPING ENGINE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                                    Text("Bozor oqimi • signal tahlili • virtual ijro", color = ScalpMuted, fontSize = 10.sp)
                                 }
                                 Surface(color = (if (snapshot.connected) ScalpGreen else ScalpRed).copy(alpha = .14f), shape = RoundedCornerShape(20.dp)) {
                                     Text(if (snapshot.connected) "ONLINE" else "OFFLINE",
