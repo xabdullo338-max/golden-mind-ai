@@ -121,7 +121,43 @@ fun GoldenMindApp() {
     var refreshNonce by remember { mutableIntStateOf(0) }
     MaterialTheme(colorScheme = GmColors) {
         if (localMode) {
-            LocalPaperScreen(onBack = { localMode = false })
+            var localTab by remember { mutableIntStateOf(0) }
+            Column(Modifier.fillMaxSize().background(Bg)) {
+                NavigationBar(containerColor = Color(0xFF0F1522)) {
+                    NavigationBarItem(
+                        selected = localTab == 0,
+                        onClick = { localTab = 0 },
+                        icon = { Icon(Icons.Default.Bolt, "Scalp") },
+                        label = { Text("Scalp") },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Amber, selectedTextColor = Amber,
+                            indicatorColor = Amber.copy(alpha = .12f),
+                            unselectedIconColor = Muted, unselectedTextColor = Muted
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = localTab == 1,
+                        onClick = { localTab = 1 },
+                        icon = { Icon(Icons.Default.PhoneAndroid, "Telefon") },
+                        label = { Text("Telefon") },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Amber, selectedTextColor = Amber,
+                            indicatorColor = Amber.copy(alpha = .12f),
+                            unselectedIconColor = Muted, unselectedTextColor = Muted
+                        )
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    if (localTab == 0) {
+                        ScalpingPaperScreen(
+                            onBack = { localTab = 1 },
+                            onLegacyPaper = { localTab = 1 }
+                        )
+                    } else {
+                        LocalPaperScreen(onBack = { localTab = 0 })
+                    }
+                }
+            }
             return@MaterialTheme
         }
         if (!session) {
