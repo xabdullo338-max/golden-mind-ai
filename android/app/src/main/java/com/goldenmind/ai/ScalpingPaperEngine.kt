@@ -57,7 +57,8 @@ data class ScalpingPaperSnapshot(
     val trades: List<ScalpingPaperTrade>,
     val status: String,
     val riskStatus: String = "Risk guard: faol",
-    val signalStatus: String = "Signal diagnostikasi: ma’lumot kutilmoqda"
+    val signalStatus: String = "Signal diagnostikasi: ma’lumot kutilmoqda",
+    val tradingAuthorized: Boolean = false
 )
 
 class ScalpingPaperEngine(
@@ -94,6 +95,7 @@ class ScalpingPaperEngine(
     private var realizedPnl = 0.0
     private var lastActionAt = mutableMapOf<String, Long>()
     private var connected = false
+    @Volatile private var tradingAuthorized = false
     private var lastMessageAt: Long? = null
     private var status = "Boshlanmagan"
     private var nextTradeId = 1L
@@ -117,6 +119,8 @@ class ScalpingPaperEngine(
         require(maxActionsPerMinute in 1..300)
         require(maxSpreadPct > 0.0 && feeRate >= 0.0 && slippageRate >= 0.0)
     }
+
+    fun setTradingAuthorized(authorized: Boolean) { synchronized(lock) { tradingAuthorized = authorized && connected; signalStatus = if (tradingAuthorized) "Qo‘lda savdo ruxsati berildi" else "Savdo ruxsati yo‘q — faqat monitoring" }; publish() }
 
     fun start() {
         synchronized(lock) {
@@ -180,6 +184,7 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
+                        tradingAuthorized = false
                         lastConnectionError = "WebSocket yopildi: kod $code, sabab: " + (reason.ifBlank { "ko‘rsatilmagan" })
                         status = lastConnectionError ?: "WebSocket yopildi"
                     }
@@ -230,6 +235,7 @@ class ScalpingPaperEngine(
         scheduler = null
         synchronized(lock) {
             connected = false
+            tradingAuthorized = false
             status = "To‘xtatildi • virtual balans saqlandi faqat shu sessiyada"
         }
         publish()
@@ -252,7 +258,8 @@ class ScalpingPaperEngine(
                 trades = trades.toList().takeLast(100).reversed(),
                 status = status,
                 riskStatus = riskStatus,
-                signalStatus = signalStatus
+                signalStatus = signalStatus,
+                tradingAuthorized = tradingAuthorized
             )
         }
     }
@@ -306,6 +313,7 @@ class ScalpingPaperEngine(
                 val bidShare = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
                 val position = positions[symbol]
                 if (position == null) {
+                    if (!tradingAuthorized) { blockers += "$symbol: monitoring — savdo uchun sizning ruxsatingiz kerak"; return@forEach }
                     val cooldownPassed = now - (lastActionAt[symbol] ?: 0L) >= 10_000L
                     val spreadOk = tick.spreadPct <= maxSpreadPct
                     // More responsive PAPER entry thresholds; risk sizing and hard limits remain unchanged.
