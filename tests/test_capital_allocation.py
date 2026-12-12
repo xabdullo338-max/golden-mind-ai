@@ -80,3 +80,18 @@ def test_invalid_inputs_and_unknown_account_fail_closed():
         book.configure("A", 100, allocation_pct=0)
     with pytest.raises(KeyError):
         book.snapshot("missing")
+
+
+
+def test_allocation_and_reservations_survive_restart(tmp_path):
+    db_path = str(tmp_path / "capital.db")
+    first = CapitalAllocationBook(db_path)
+    first.configure("A", 100, allocation_amount=60)
+    first.reserve("A", "pending-order", 15)
+    first.commit("A", "pending-order", "BTCUSDT:pending-order")
+
+    restarted = CapitalAllocationBook(db_path)
+    state = restarted.snapshot("A")
+    assert state.allocated_budget == 60
+    assert state.deployed_notional == 15
+    assert state.available_budget == 45
