@@ -294,7 +294,7 @@ class ScalpingPaperEngine(
     private fun pollRestMarketData() {
         if (!running) return
         val encodedSymbols = symbols.joinToString(prefix = "[", postfix = "]", separator = ",") {
-            "\\\"$it\\\""
+            "\"$it\""
         }
         val path = "/api/v3/ticker/bookTicker?symbols=" +
             java.net.URLEncoder.encode(encodedSymbols, "UTF-8")
