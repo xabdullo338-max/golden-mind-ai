@@ -145,6 +145,7 @@ object MarketIntelligence {
      */
     fun backtest(candles: List<CandlePoint>, initialQuote: Double = 1000.0): BacktestSummary {
         require(candles.size >= 60)
+        require(initialQuote > 0.0 && initialQuote.isFinite())
         val closes = candles.map { it.close }
         val fast = ema(closes, 9)
         val slow = ema(closes, 21)
