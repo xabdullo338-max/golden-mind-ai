@@ -311,23 +311,6 @@ class OrderRouter:
                 current_symbol_exposure=symbol_exposure,
             )
 
-        allocation_reserved = False
-        allocation_notional = 0.0
-        allocation_reservation_id = order.client_order_id
-        if order.side.value == "BUY" and self.capital_allocation is not None:
-            if current_price is None or current_price <= 0:
-                raise RuntimeError("capital allocation requires a fresh market price")
-            allocation_notional = float(order.quantity) * float(current_price)
-            try:
-                self.capital_allocation.reserve(
-                    account_id, allocation_reservation_id, allocation_notional
-                )
-                allocation_reserved = True
-            except KeyError as exc:
-                raise RuntimeError(
-                    "capital allocation must be configured before new BUY orders"
-                ) from exc
-
         key = f"{account_id}:{order.client_order_id}"
         # After a restart, broker recovery may already have hydrated this client
         # order into the lifecycle. Never submit it again just because the
@@ -346,8 +329,28 @@ class OrderRouter:
         if not decision.allowed:
             raise RuntimeError(decision.reason)
 
+        allocation_reserved = False
+        allocation_notional = 0.0
+        allocation_reservation_id = order.client_order_id
+        if order.side.value == "BUY" and self.capital_allocation is not None:
+            if current_price is None or current_price <= 0:
+                raise RuntimeError("capital allocation requires a fresh market price")
+            allocation_notional = float(order.quantity) * float(current_price)
+            try:
+                self.capital_allocation.reserve(
+                    account_id, allocation_reservation_id, allocation_notional
+                )
+                allocation_reserved = True
+            except KeyError as exc:
+                raise RuntimeError(
+                    "capital allocation must be configured before new BUY orders"
+                ) from exc
+
+
+        broker_accepted = False
         try:
             result = await self.accounts.order_to(account_id, order)
+            broker_accepted = True
             # Persist the submission through the same coordinator used by
             # broker execution updates. This keeps journal/event history
             # complete even if the websocket update arrives later.
@@ -376,7 +379,7 @@ class OrderRouter:
             # have reached the exchange. Release only deterministic failures.
             error_text = str(exc).lower()
             uncertain = any(token in error_text for token in ("timeout", "timed out", "connection", "network"))
-            if allocation_reserved and not uncertain:
+            if allocation_reserved and not uncertain and not broker_accepted:
                 self.capital_allocation.release(account_id, allocation_reservation_id)
             # Only broker/network uncertainty should trip the execution circuit.
             # Risk, validation, duplicate and authorization rejections are local
