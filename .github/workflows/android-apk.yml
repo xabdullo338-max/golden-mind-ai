@@ -33,6 +33,10 @@ jobs:
         working-directory: android
         run: gradle --version
 
+      - name: Run Android unit tests
+        working-directory: android
+        run: gradle testDebugUnitTest --stacktrace -PAPI_BASE_URL=https://golden-mind-ai.vercel.app
+
       - name: Build debug APK
         working-directory: android
         shell: bash
