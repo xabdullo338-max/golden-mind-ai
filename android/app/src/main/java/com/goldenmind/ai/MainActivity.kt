@@ -114,97 +114,96 @@ fun GoldenMindApp() {
     var session by remember { mutableStateOf(api.hasSession()) }
     var localMode by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf<ApiHealth?>(null) }
-    var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList())}
+    var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList()) }
     var market by remember { mutableStateOf<MarketTickInfo?>(null) }
     var risk by remember { mutableStateOf<RiskSnapshotInfo?>(null) }
-    var orderHistory by remember { mutableStateOf<List<OrderHistoryInfo>>(emptyList()) }
     var refreshNonce by remember { mutableIntStateOf(0) }
+
     MaterialTheme(colorScheme = GmColors) {
-        if (localMode) {
-            var localTab by remember { mutableIntStateOf(0) }
-            Column(Modifier.fillMaxSize().background(Bg)) {
-                NavigationBar(containerColor = Color(0xFF0F1522)) {
-                    NavigationBarItem(
-                        selected = localTab == 0,
-                        onClick = { localTab = 0 },
-                        icon = { Icon(Icons.Default.Bolt, "Scalp") },
-                        label = { Text("Scalp") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Amber, selectedTextColor = Amber,
-                            indicatorColor = Amber.copy(alpha = .12f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
-                    NavigationBarItem(
-                        selected = localTab == 1,
-                        onClick = { localTab = 1 },
-                        icon = { Icon(Icons.Default.PhoneAndroid, "Telefon") },
-                        label = { Text("Telefon") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Amber, selectedTextColor = Amber,
-                            indicatorColor = Amber.copy(alpha = .12f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
-                }
-                Box(Modifier.weight(1f)) {
-                    if (localTab == 0) {
-                        ScalpingPaperScreen(
-                            onBack = { localTab = 1 },
-                            onLegacyPaper = { localTab = 1 }
-                        )
-                    } else {
-                        LocalPaperScreen(onBack = { localTab = 0 })
-                    }
-                }
-            }
-            return@MaterialTheme
-        }
-        if (!session) {
+        if (!localMode && !session) {
             LoginScreen(api, onLoggedIn = { session = true }, onLocalMode = { localMode = true })
             return@MaterialTheme
         }
-    LaunchedEffect(refreshNonce) {
-        while (isActive) {
-            try {
-                val snapshot = withContext(Dispatchers.IO) {
-                    Triple(api.health(), api.accounts(), runCatching { api.market("BTCUSDT") }.getOrNull())
+
+        if (!localMode) {
+            LaunchedEffect(refreshNonce) {
+                while (isActive) {
+                    try {
+                        val snapshot = withContext(Dispatchers.IO) {
+                            Triple(api.health(), api.accounts(), runCatching { api.market("BTCUSDT") }.getOrNull())
+                        }
+                        health = snapshot.first
+                        accounts = snapshot.second
+                        market = snapshot.third
+                        risk = withContext(Dispatchers.IO) {
+                            runCatching { api.riskSnapshot() }.getOrNull()
+                        }
+                    } catch (_: Exception) {
+                        health = null
+                        market = null
+                    }
+                    delay(5000)
                 }
-                health = snapshot.first
-                accounts = snapshot.second
-                market = snapshot.third
-                risk = withContext(Dispatchers.IO) { runCatching { api.riskSnapshot() }.getOrNull() }
-                orderHistory = withContext(Dispatchers.IO) { runCatching { api.orderHistory() }.getOrDefault(emptyList()) }
-            } catch (_: Exception) {
             }
-            delay(5000)
         }
-    }
-    MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Card, primary = Blue, onBackground = Txt, onSurface = Txt)) {
+
         Scaffold(
             containerColor = Bg,
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("GOLDEN MIND AI", color = Amber, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            Text(
+                                if (localMode) "LOCAL PAPER • SERVER YO‘Q" else "AI TRADING • RISK CONTROL",
+                                color = Muted, fontSize = 9.sp, letterSpacing = 1.sp
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        Icon(Icons.Default.Bolt, contentDescription = null, tint = Amber, modifier = Modifier.padding(start = 16.dp).size(25.dp))
+                    },
+                    actions = {
+                        Surface(
+                            color = (if (localMode) Amber else if (health?.status == "ok") Green else Red).copy(alpha = .13f),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.padding(end = 14.dp)
+                        ) {
+                            Text(
+                                if (localMode) "PAPER" else if (health?.status == "ok") "ONLINE" else "OFFLINE",
+                                color = if (localMode) Amber else if (health?.status == "ok") Green else Red,
+                                fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Bg)
+                )
+            },
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF0F1522)) {
-                    listOf(
+                NavigationBar(
+                    containerColor = Color(0xFF0B1220),
+                    contentColor = Txt
+                ) {
+                    val tabs = listOf(
                         Triple("Bosh", Icons.Default.Home, 0),
-                        Triple("Savdo", Icons.Default.ShowChart, 1),
-                        Triple("Bot", Icons.Default.Bolt, 2),
-                        Triple("Bozor", Icons.Default.BarChart, 3),
-                        Triple("Risk", Icons.Default.Security, 4),
-                        Triple("Scalp", Icons.Default.Bolt, 5),
-                        Triple("Binance", Icons.Default.Link, 6),
-                        Triple("Spot savdo", Icons.Default.SwapHoriz, 7),
-                        Triple("AI tahlil", Icons.Default.Insights, 8)
-                    ).forEach { (label, icon, index) ->
+                        Triple("Scalp", Icons.Default.Bolt, 1),
+                        Triple("Savdo", Icons.Default.ShowChart, 2),
+                        Triple("Hisob", Icons.Default.AccountBalanceWallet, 3),
+                        Triple("Risk", Icons.Default.Security, 4)
+                    )
+                    tabs.forEach { (label, icon, index) ->
                         NavigationBarItem(
                             selected = selected == index,
                             onClick = { selected = index },
-                            icon = { Icon(icon, label) },
-                            label = { Text(label, fontSize = 11.sp) },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Amber, selectedTextColor = Amber,
-                                indicatorColor = Amber.copy(alpha = .12f),
-                                unselectedIconColor = Muted, unselectedTextColor = Muted
+                                selectedIconColor = Amber,
+                                selectedTextColor = Amber,
+                                indicatorColor = Amber.copy(alpha = .13f),
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
                             )
                         )
                     }
@@ -212,18 +211,116 @@ fun GoldenMindApp() {
             }
         ) { padding ->
             when (selected) {
-                0 -> DashboardScreen(health, accounts, market, risk, false, null, padding) { refreshNonce++ }
-                1 -> TradeScreen(padding, api, accounts)
-                2 -> RobotScreen(padding, api)
-                3 -> MarketScreen(padding, api)
-                5 -> ScalpingPaperScreen(onBack = { selected = 0 }, onLegacyPaper = { localMode = true })
-                6 -> BinanceConnectScreen()
-                7 -> BinanceTradeScreen()
-                8 -> MarketIntelligenceScreen()
-                else -> RiskScreen(padding, api)
+                0 -> if (localMode) {
+                    LocalModeHomeScreen(padding, onScalp = { selected = 1 }, onPaper = { selected = 2 })
+                } else {
+                    DashboardScreen(health, accounts, market, risk, false, null, padding) { refreshNonce++ }
+                }
+                1 -> ScalpingPaperScreen(onBack = { selected = 0 }, onLegacyPaper = { selected = 2 })
+                2 -> if (localMode) LocalPaperScreen(onBack = { selected = 1 }) else TradeScreen(padding, api, accounts)
+                3 -> if (localMode) {
+                    LocalConnectionInfoScreen(padding)
+                } else {
+                    AccountsScreen(accounts, api, padding)
+                }
+                else -> if (localMode) {
+                    LocalRiskInfoScreen(padding)
+                } else {
+                    RiskScreen(padding, api)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun LocalModeHomeScreen(
+    padding: PaddingValues,
+    onScalp: () -> Unit,
+    onPaper: () -> Unit
+) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(padding),
+        contentPadding = PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column {
+                Text("Trading cockpit", color = Txt, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Serverga ulanmagan lokal sinov muhiti", color = Muted, fontSize = 12.sp)
+            }
+        }
+        item {
+            Surface(color = Card, shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Security, null, tint = Amber, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("XAVFSIZ PAPER REJIM", color = Txt, fontWeight = FontWeight.Bold)
+                            Text("Faqat virtual balans. Real order yuborilmaydi.", color = Muted, fontSize = 11.sp)
+                        }
+                        Text("LOCAL", color = Amber, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text("Server yo‘q: ilova telefon va internet mavjud bo‘lganda bozor ma’lumotlarini kuzatadi. Telefon o‘chsa yoki jarayon to‘xtasa, bot ham ishlamaydi.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Button(onClick = onScalp, modifier = Modifier.fillMaxWidth().height(58.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                Icon(Icons.Default.Bolt, null)
+                Spacer(Modifier.width(8.dp))
+                Text("SCALPING MONITORING", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        item {
+            OutlinedButton(onClick = onPaper, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
+                Icon(Icons.Default.ShowChart, null)
+                Spacer(Modifier.width(8.dp))
+                Text("PAPER STRATEGIYA VA PORTFEL")
+            }
+        }
+        item {
+            Text("Haqiqiy savdo hozircha o‘chirilgan. Internet uzilganda ruxsat bekor qilinadi; qayta ulanganda savdoni qo‘lda qayta tasdiqlash kerak.", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun LocalConnectionInfoScreen(padding: PaddingValues) {
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { Header("Ulanishlar", "Server va broker holati") }
+        item {
+            Surface(color = Card, shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp)) {
+                    StatusLine("Backend", "SOZLANMAGAN", Red)
+                    StatusLine("Binance API kaliti", "KIRITILMAGAN", Muted)
+                    StatusLine("Bozor ma’lumoti", "Faqat public market-data", Amber)
+                    StatusLine("Order yuborish", "O‘CHIRILGAN", Red)
+                }
+            }
+        }
+        item { Text("API secret yoki parolni chatga kiritmang. Broker kalitlari faqat xavfsiz backendga joylanishi kerak.", color = Muted, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun LocalRiskInfoScreen(padding: PaddingValues) {
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { Header("Risk Center", "Lokal PAPER xavfsizlik chegaralari") }
+        item {
+            Surface(color = Card, shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(18.dp)) {
+                    StatusLine("Execution", "PAPER ONLY", Amber)
+                    StatusLine("Real savdo", "BLOCKED", Red)
+                    StatusLine("Futures / Margin", "BLOCKED", Red)
+                    StatusLine("Leverage / Martingale", "BLOCKED", Red)
+                    StatusLine("Internet uzilishi", "Avto-disarm", Green)
+                    StatusLine("Himoyalangan mablag‘", "Real pul ishlatilmaydi", Green)
+                }
+            }
+        }
     }
 }
 
@@ -667,18 +764,30 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var botStatus by remember { mutableStateOf<BotStatusInfo?>(null) }
+    var allocation by remember { mutableStateOf<CapitalAllocationInfo?>(null) }
+    var allocationUsdt by remember { mutableStateOf("") }
+    var allocationPct by remember { mutableStateOf("") }
+    var confirmChange by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        val result = withContext(Dispatchers.IO) { runCatching { api.botStatus() } }
-        result.onSuccess { botStatus = it }
+    fun refreshRiskData() {
+        Thread {
+            val status = runCatching { api.botStatus() }.getOrNull()
+            val capital = runCatching { api.capitalAllocation() }.getOrNull()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                botStatus = status
+                allocation = capital
+            }
+        }.start()
     }
+
+    LaunchedEffect(Unit) { refreshRiskData() }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { Header("Risk Center", "Protection before profit") }
+        item { Header("Risk Center", "Kapitalni himoyalash va savdo xavfsizligi") }
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = Card) {
                 Column(Modifier.padding(20.dp)) {
@@ -690,6 +799,83 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                     SettingRow("Kill switch", if (botStatus?.killSwitch == true) "ACTIVE" else "READY")
                     SettingRow("Bot state", if (botStatus?.enabled == true) "RUNNING" else "STOPPED")
                     SettingRow("State reconciliation", "Required before execution")
+                }
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(24.dp), color = Card) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("CAPITAL ALLOCATION", color = Amber, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text("Robot ishlatishi mumkin bo‘lgan mablag‘ni belgilang. Qolgan qismi himoyalangan zaxira bo‘lib qoladi.", color = Muted, fontSize = 12.sp)
+                    if (allocation?.configured == true) {
+                        val a = allocation!!
+                        SettingRow("Hisob equity", "$" + "%.2f".format(java.util.Locale.US, a.equity))
+                        SettingRow("Savdo budjeti", "$" + "%.2f".format(java.util.Locale.US, a.allocatedBudget))
+                        SettingRow("Himoyalangan zaxira", "$" + "%.2f".format(java.util.Locale.US, a.protectedReserve))
+                        SettingRow("Band qilingan", "$" + "%.2f".format(java.util.Locale.US, a.reservedNotional))
+                        SettingRow("Pozitsiyalarda", "$" + "%.2f".format(java.util.Locale.US, a.deployedNotional))
+                        SettingRow("Yangi savdo uchun", "$" + "%.2f".format(java.util.Locale.US, a.availableBudget))
+                        SettingRow("Ajratilgan ulush", "%.1f%%".format(java.util.Locale.US, a.allocationPct))
+                    } else {
+                        Text("Kapital taqsimoti hali sozlanmagan. Hisob Binance bilan sinxronlangan bo‘lishi kerak.", color = Amber, fontSize = 12.sp)
+                    }
+                    OutlinedTextField(
+                        value = allocationUsdt,
+                        onValueChange = { allocationUsdt = it.filter { ch -> ch.isDigit() || ch == '.' }; allocationPct = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Savdo budjeti (USDT)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = allocationPct,
+                        onValueChange = { allocationPct = it.filter { ch -> ch.isDigit() || ch == '.' }; allocationUsdt = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Yoki equity foizi (1–100%)") },
+                        singleLine = true
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmChange, onCheckedChange = { confirmChange = it })
+                        Text("Mavjud budjetni o‘zgartirishga roziman", color = Muted, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val amount = allocationUsdt.toDoubleOrNull()
+                            val pct = allocationPct.toDoubleOrNull()
+                            if ((amount == null) == (pct == null)) {
+                                message = "USDT miqdori yoki foizdan faqat bittasini kiriting."
+                            } else {
+                                busy = true
+                                message = null
+                                Thread {
+                                    try {
+                                        val saved = api.setCapitalAllocation(
+                                            amountUsdt = amount,
+                                            percentage = pct,
+                                            confirmChange = confirmChange
+                                        )
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            allocation = saved
+                                            allocationUsdt = ""
+                                            allocationPct = ""
+                                            confirmChange = false
+                                            busy = false
+                                            message = "Kapital taqsimoti saqlandi."
+                                        }
+                                    } catch (e: Exception) {
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            busy = false
+                                            message = "Saqlash amalga oshmadi: " + (e.message ?: "xatolik")
+                                        }
+                                    }
+                                }.start()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text(if (busy) "SAQLANMOQDA…" else "KAPITALNI SAQLASH", fontWeight = FontWeight.Bold) }
+                    Text("Budjetni kamaytirish ochiq pozitsiyalar va band qilingan mablag‘dan past bo‘lishi mumkin emas.", color = Muted, fontSize = 10.sp)
                 }
             }
         }
@@ -719,9 +905,7 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue),
                 shape = RoundedCornerShape(14.dp)
-            ) {
-                Text(if (busy) "RESETTING…" else "RESET KILL SWITCH", fontWeight = FontWeight.ExtraBold)
-            }
+            ) { Text(if (busy) "RESETTING…" else "RESET KILL SWITCH", fontWeight = FontWeight.ExtraBold) }
         }
         item {
             Button(
@@ -746,16 +930,13 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Red),
-                shape = RoundedCornerShape(16.dp),
-                content = {
-                    Icon(Icons.Default.Warning, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (busy) "STOPPING…" else "EMERGENCY STOP", fontWeight = FontWeight.ExtraBold)
-                }
-            )
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.Warning, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (busy) "STOPPING…" else "EMERGENCY STOP", fontWeight = FontWeight.ExtraBold)
+            }
         }
-        message?.let {
-            item { Text(it, color = if (it.startsWith("Emergency stop failed")) Red else Green, fontSize = 12.sp) }
-        }
+        message?.let { item { Text(it, color = if (it.contains("failed", true) || it.contains("amalga oshmadi")) Red else Green, fontSize = 12.sp) } }
     }
 }
