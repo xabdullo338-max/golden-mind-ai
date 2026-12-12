@@ -92,7 +92,7 @@ class ScalpingForegroundService : Service() {
 
     private fun notifyStatus(title: String, body: String) {
         notificationManager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
-            NotificationCompat.Builder(this, CHANNEL_ID)
+            NotificationCompat.Builder(this, EVENT_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("Golden Mind AI • $title")
                 .setContentText(body)
