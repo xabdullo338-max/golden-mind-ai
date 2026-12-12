@@ -99,7 +99,12 @@ class ScalpingPaperEngine(
     private var scheduler: ScheduledExecutorService? = null
     private var reconnectFuture: java.util.concurrent.ScheduledFuture<*>? = null
     private var reconnectAttempt = 0
-    private var nextWebSocketPort = 9443
+    // Binance documents this market-data-only host separately from the primary stream host.
+    // Rotate both hosts and supported TLS ports so a DNS failure on one hostname is not terminal.
+    private val webSocketHosts = listOf("data-stream.binance.vision", "stream.binance.com")
+    private var nextWebSocketHostIndex = 0
+    private var nextWebSocketPort = 443
+    private var lastEndpoint = "data-stream.binance.vision:443"
     private var lastConnectionError: String? = null
     @Volatile private var running = false
 
@@ -125,13 +130,17 @@ class ScalpingPaperEngine(
     private fun connectWebSocket() {
         if (!running) return
         val streams = symbols.joinToString("/") { "${it.lowercase()}@bookTicker" }
-        val port = synchronized(lock) {
-            val selected = nextWebSocketPort
-            nextWebSocketPort = if (selected == 9443) 443 else 9443
-            selected
+        val endpoint = synchronized(lock) {
+            val host = webSocketHosts[nextWebSocketHostIndex]
+            nextWebSocketHostIndex = (nextWebSocketHostIndex + 1) % webSocketHosts.size
+            val port = nextWebSocketPort
+            nextWebSocketPort = if (port == 443) 9443 else 443
+            lastEndpoint = "$host:$port"
+            host to port
         }
+        val (host, port) = endpoint
         val request = Request.Builder()
-            .url("wss://stream.binance.com:$port/stream?streams=$streams")
+            .url("wss://$host:$port/stream?streams=$streams")
             .build()
         val newSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -146,7 +155,7 @@ class ScalpingPaperEngine(
                     reconnectFuture?.cancel(false)
                     reconnectFuture = null
                     connected = true
-                    status = "Ulandi • faqat PAPER"
+                    status = "Ulandi • $host:$port • faqat PAPER"
                 }
                 publish()
             }
@@ -182,7 +191,7 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
-                        lastConnectionError = "WebSocket xatosi: " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q")
+                        lastConnectionError = "WebSocket xatosi ($host:$port): " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q")
                         status = lastConnectionError ?: "WebSocket xatosi"
                     }
                 }
@@ -200,7 +209,7 @@ class ScalpingPaperEngine(
             if (!running || scheduler == null || socket != null || reconnectFuture?.isDone == false) return
             reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(8)
             val delaySeconds = (1L shl (reconnectAttempt - 1)).coerceAtMost(60L)
-            status = (lastConnectionError?.let { it + " • " } ?: "") + "Qayta ulanish: ${delaySeconds}s • port $nextWebSocketPort"
+            status = (lastConnectionError?.let { it + " • " } ?: "") + "Keyingi manzil: $lastEndpoint • qayta ulanish: ${delaySeconds}s"
             reconnectFuture = scheduler?.schedule({
                 if (running) connectWebSocket()
             }, delaySeconds, TimeUnit.SECONDS)
