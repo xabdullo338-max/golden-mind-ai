@@ -312,12 +312,12 @@ class ScalpingPaperEngine(
                     val momentumOk = momentumPct >= 0.005
                     val orderBookOk = bidShare >= 0.52
                     when {
-                        !spreadOk -> blockers += "$symbol: spread yuqori (\${String.format(java.util.Locale.US, "%.4f", tick.spreadPct)}%)"
-                        !momentumOk -> blockers += "$symbol: momentum yetarli emas (\${String.format(java.util.Locale.US, "%.4f", momentumPct)}%)"
-                        !orderBookOk -> blockers += "$symbol: xaridorlar ulushi past (\${String.format(java.util.Locale.US, "%.3f", bidShare)})"
+                        !spreadOk -> blockers += "$symbol: spread yuqori (${String.format(java.util.Locale.US, "%.4f", tick.spreadPct)}%)"
+                        !momentumOk -> blockers += "$symbol: momentum yetarli emas (${String.format(java.util.Locale.US, "%.4f", momentumPct)}%)"
+                        !orderBookOk -> blockers += "$symbol: xaridorlar ulushi past (${String.format(java.util.Locale.US, "%.3f", bidShare)})"
                         !cooldownPassed -> blockers += "$symbol: 10 soniyalik kutish"
                         else -> {
-                            signalStatus = "$symbol: BUY signali • momentum \${String.format(java.util.Locale.US, "%.4f", momentumPct)}% • bid \${String.format(java.util.Locale.US, "%.3f", bidShare)}"
+                            signalStatus = "$symbol: BUY signali • momentum ${String.format(java.util.Locale.US, "%.4f", momentumPct)}% • bid ${String.format(java.util.Locale.US, "%.3f", bidShare)}"
                             paperBuy(tick, now, momentumPct, bidShare)
                             if (positions.containsKey(symbol)) blockers += "$symbol: PAPER BUY bajarildi"
                         }
