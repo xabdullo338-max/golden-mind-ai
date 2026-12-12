@@ -62,7 +62,7 @@ data class ScalpingPaperSnapshot(
 )
 
 class ScalpingPaperEngine(
-    private val symbols: List<String> = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"),
+    private val symbols: List<String> = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT", "DOTUSDT", "LTCUSDT", "BCHUSDT", "ATOMUSDT", "NEARUSDT", "UNIUSDT", "XLMUSDT", "HBARUSDT", "SUIUSDT"),
     private val initialBalanceUsdt: Double = 300.0,
     private val maxPositionUsdt: Double = 10.0,
     private val maxActionsPerMinute: Int = 300,
