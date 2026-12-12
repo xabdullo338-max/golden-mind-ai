@@ -198,6 +198,7 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
+                        tradingAuthorized = false
                         lastConnectionError = "WebSocket xatosi ($host:$port): " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q")
                         status = lastConnectionError ?: "WebSocket xatosi"
                     }
@@ -289,6 +290,14 @@ class ScalpingPaperEngine(
         synchronized(lock) {
             trimTimes(analysisTimes, now)
             trimTimes(actionTimes, now)
+            if (connected && lastMessageAt != null && now - lastMessageAt!! > 5_000L) {
+                connected = false
+                tradingAuthorized = false
+                status = "OFFLINE • bozor ma’lumoti 5 soniyadan beri kelmadi"
+                socket?.cancel()
+                socket = null
+                scheduleReconnect()
+            }
             riskPolicy.refreshDay(now, currentEquity())
             val blockers = mutableListOf<String>()
             symbols.forEach { symbol ->
