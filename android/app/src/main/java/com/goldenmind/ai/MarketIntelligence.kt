@@ -203,4 +203,4 @@ object MarketIntelligence {
             if (grossLoss > 0.0) grossProfit / grossLoss else if (grossProfit > 0.0) Double.POSITIVE_INFINITY else 0.0
         )
     }
-
+}
