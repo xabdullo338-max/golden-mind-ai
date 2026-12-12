@@ -56,7 +56,8 @@ data class ScalpingPaperSnapshot(
     val latestTicks: List<ScalpingTick>,
     val trades: List<ScalpingPaperTrade>,
     val status: String,
-    val riskStatus: String = "Risk guard: faol"
+    val riskStatus: String = "Risk guard: faol",
+    val signalStatus: String = "Signal diagnostikasi: ma’lumot kutilmoqda"
 )
 
 class ScalpingPaperEngine(
@@ -85,6 +86,7 @@ class ScalpingPaperEngine(
     private val positions = mutableMapOf<String, Position>()
     private val riskPolicy = ScalpRiskPolicy()
     private var riskStatus = "Risk guard: faol"
+    private var signalStatus = "Signal diagnostikasi: ma’lumot kutilmoqda"
     private val trades = ArrayDeque<ScalpingPaperTrade>()
     private val actionTimes = ArrayDeque<Long>()
     private val analysisTimes = ArrayDeque<Long>()
@@ -249,7 +251,8 @@ class ScalpingPaperEngine(
                 latestTicks = symbols.mapNotNull { ticks[it] },
                 trades = trades.toList().takeLast(100).reversed(),
                 status = status,
-                riskStatus = riskStatus
+                riskStatus = riskStatus,
+                signalStatus = signalStatus
             )
         }
     }
@@ -280,22 +283,45 @@ class ScalpingPaperEngine(
             trimTimes(analysisTimes, now)
             trimTimes(actionTimes, now)
             riskPolicy.refreshDay(now, currentEquity())
+            val blockers = mutableListOf<String>()
             symbols.forEach { symbol ->
-                val tick = ticks[symbol] ?: return@forEach
-                if (now - tick.receivedAt > 2_000L) return@forEach
+                val tick = ticks[symbol]
+                if (tick == null) {
+                    blockers += "$symbol: ticker hali kelmadi"
+                    return@forEach
+                }
+                if (now - tick.receivedAt > 2_000L) {
+                    blockers += "$symbol: ticker eskirgan"
+                    return@forEach
+                }
                 analysisTimes.addLast(now)
-                val history = histories[symbol] ?: return@forEach
-                if (history.size < 4) return@forEach
+                val history = histories[symbol]
+                if (history == null || history.size < 4) {
+                    blockers += "$symbol: trend uchun ma’lumot yig‘ilyapti"
+                    return@forEach
+                }
                 val prices = history.toList()
                 val momentumPct = (prices.last() - prices.first()) / prices.first() * 100.0
                 val totalQty = tick.bidQuantity + tick.askQuantity
-                val imbalance = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
+                val bidShare = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
                 val position = positions[symbol]
                 if (position == null) {
                     val cooldownPassed = now - (lastActionAt[symbol] ?: 0L) >= 10_000L
-                    val strongBuy = tick.spreadPct <= maxSpreadPct &&
-                        momentumPct >= 0.015 && imbalance >= 0.56 && cooldownPassed
-                    if (strongBuy) paperBuy(tick, now, momentumPct, imbalance)
+                    val spreadOk = tick.spreadPct <= maxSpreadPct
+                    // More responsive PAPER entry thresholds; risk sizing and hard limits remain unchanged.
+                    val momentumOk = momentumPct >= 0.005
+                    val orderBookOk = bidShare >= 0.52
+                    when {
+                        !spreadOk -> blockers += "$symbol: spread yuqori (\${String.format(java.util.Locale.US, "%.4f", tick.spreadPct)}%)"
+                        !momentumOk -> blockers += "$symbol: momentum yetarli emas (\${String.format(java.util.Locale.US, "%.4f", momentumPct)}%)"
+                        !orderBookOk -> blockers += "$symbol: xaridorlar ulushi past (\${String.format(java.util.Locale.US, "%.3f", bidShare)})"
+                        !cooldownPassed -> blockers += "$symbol: 10 soniyalik kutish"
+                        else -> {
+                            signalStatus = "$symbol: BUY signali • momentum \${String.format(java.util.Locale.US, "%.4f", momentumPct)}% • bid \${String.format(java.util.Locale.US, "%.3f", bidShare)}"
+                            paperBuy(tick, now, momentumPct, bidShare)
+                            if (positions.containsKey(symbol)) blockers += "$symbol: PAPER BUY bajarildi"
+                        }
+                    }
                 } else {
                     val stopHit = tick.mid <= position.entryPrice * 0.997
                     val takeHit = tick.mid >= position.entryPrice * 1.004
@@ -307,9 +333,13 @@ class ScalpingPaperEngine(
                             else -> "Momentum reversed"
                         }
                         paperSell(tick, now, reason)
+                        blockers += "$symbol: PAPER SELL • $reason"
+                    } else {
+                        blockers += "$symbol: pozitsiya ochiq, chiqish signali kutilmoqda"
                     }
                 }
             }
+            signalStatus = blockers.take(3).joinToString(" • ").ifBlank { "Signal shartlari kuzatilmoqda" }
         }
         publish()
     }
