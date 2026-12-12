@@ -57,7 +57,6 @@ fun MarketIntelligenceScreen() {
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var interval by remember { mutableStateOf("15m") }
     var snapshot by remember { mutableStateOf<IndicatorSnapshot?>(null) }
-    var candles by remember { mutableStateOf<List<CandlePoint>>(emptyList()) }
     var backtest by remember { mutableStateOf<BacktestSummary?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -74,7 +73,6 @@ fun MarketIntelligenceScreen() {
         }
         result.onSuccess { pair ->
             snapshot = pair.first
-            candles = pair.second
             backtest = runCatching { MarketIntelligence.backtest(pair.second) }.getOrNull()
         }.onFailure { error = it.message }
         busy = false
