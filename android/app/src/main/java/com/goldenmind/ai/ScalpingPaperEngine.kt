@@ -99,6 +99,7 @@ class ScalpingPaperEngine(
     private var scheduler: ScheduledExecutorService? = null
     private var reconnectFuture: java.util.concurrent.ScheduledFuture<*>? = null
     private var reconnectAttempt = 0
+    private var nextWebSocketPort = 9443
     @Volatile private var running = false
 
     init {
@@ -123,8 +124,13 @@ class ScalpingPaperEngine(
     private fun connectWebSocket() {
         if (!running) return
         val streams = symbols.joinToString("/") { "${it.lowercase()}@bookTicker" }
+        val port = synchronized(lock) {
+            val selected = nextWebSocketPort
+            nextWebSocketPort = if (selected == 9443) 443 else 9443
+            selected
+        }
         val request = Request.Builder()
-            .url("wss://stream.binance.com:9443/stream?streams=$streams")
+            .url("wss://stream.binance.com:$port/stream?streams=$streams")
             .build()
         val newSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -161,7 +167,7 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
-                        status = "WebSocket yopildi: $code • qayta ulanish kutilmoqda"
+                        status = "WebSocket yopildi: kod $code, sabab: " + (reason.ifBlank { "ko‘rsatilmagan" }) + " • keyingi port " + nextWebSocketPort
                     }
                 }
                 scheduleReconnect()
@@ -173,7 +179,7 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
-                        status = "WebSocket xatosi • qayta ulanish kutilmoqda"
+                        status = "WebSocket xatosi: " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q") + " • keyingi port " + nextWebSocketPort
                     }
                 }
                 scheduleReconnect()
