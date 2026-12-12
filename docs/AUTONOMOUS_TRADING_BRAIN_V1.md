@@ -24,6 +24,21 @@ Separate specialist services with explicit contracts:
 
 The AI may choose BUY/HOLD/REDUCE/CLOSE only inside deterministic risk limits. It cannot override the risk guard, invent prices, trade stale feeds, increase position size after losses, or enable withdrawals.
 
+## Three separate Binance execution environments
+
+The app must present three distinct, clearly labelled modes. Never silently switch credentials, balances, order history, or endpoints between them.
+
+1. **Binance Spot Demo (user's Binance Demo Trading account)** — first-choice realistic practice mode when available to the user's account/region. The user signs into Binance Demo Trading, creates a Demo API key in its API Management area, and enters that key into Golden Mind AI's Demo connection. Use the official Spot Demo REST base URL `https://demo-api.binance.com/api` and the matching official Demo WebSocket endpoints from the current Binance documentation. Demo funds are virtual; this mode does not place real-money trades.
+2. **Binance Spot Testnet** — separate developer test environment with its own Testnet API credentials and virtual balances. Use `https://testnet.binance.vision/api` and its Testnet WebSocket endpoints. Testnet balances and order history are isolated from the user's normal Binance account and may be reset periodically.
+3. **Binance Spot LIVE (real account)** — separate production connection using the user's normal Binance API credentials and official production Spot endpoints. LIVE mode must be visible as an available mode in the app, but must start disabled and require a deliberate, authenticated activation flow. It must never be selected by default or activated merely because credentials are saved.
+
+- Each mode has its own credential record, environment identifier, API endpoint allowlist, account snapshot, order history and status indicator. Display a persistent mode banner (DEMO / TESTNET / LIVE) on every trading screen and confirmation dialog.
+- Never allow a Demo or Testnet key to be submitted to a Live endpoint, or a Live key to a Demo/Testnet endpoint. Validate the key against the selected environment before enabling controls.
+- On switching modes, stop new entries in the previous mode, reconcile/cancel orders only within that same environment according to a safe verified process, and require explicit confirmation before switching. Never carry virtual balances or positions into LIVE.
+- Default first connection workflow: Binance Spot Demo, then optional Spot Testnet for protocol/integration edge cases, then LIVE only after the user separately activates it and all safety/release gates pass.
+- Binance Demo and Spot Testnet are not interchangeable. Demo is intended to provide a more realistic practice environment; Testnet is a separate developer testing network and may use independent prices/order books and periodic resets. Demo results still do not predict real trading outcomes.
+- Availability of Binance Demo is region-dependent. If unavailable in the user's account/region, clearly explain this and offer Spot Testnet; do not bypass regional eligibility.
+
 ## Binance Connection Center (real Spot account integration)
 
 - Add a dedicated Binance Connection Center in Settings with a guided setup wizard, clear connection state, permission audit, API health check, last successful sync, and safe disconnect/revoke instructions.
