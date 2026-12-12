@@ -15,6 +15,7 @@ class ScalpingForegroundService : Service() {
     private val binder = LocalBinder()
     private var engine: ScalpingPaperEngine? = null
     private var lastNotifiedTradeId = 0L
+    private var lastConnectionState: Boolean? = null
     private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
 
     inner class LocalBinder : Binder() { fun service(): ScalpingForegroundService = this@ScalpingForegroundService }
@@ -45,6 +46,11 @@ class ScalpingForegroundService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("MONITORING", "Binance Spot ma’lumotlari ulanmoqda • PAPER"))
         val created = ScalpingPaperEngine(onSnapshot = { snap ->
             if (!snap.connected && snap.tradingAuthorized) engine?.setTradingAuthorized(false)
+            if (lastConnectionState != snap.connected) {
+                lastConnectionState = snap.connected
+                if (snap.connected) notifyStatus("ROBOT ONLINE", "Binance bozor ma’lumotlari kelmoqda. Savdo faqat alohida ruxsat bilan.")
+                else if (snap.lastMessageAgeMs != null) notifyStatus("ROBOT OFFLINE", "Internet yoki Binance ulanishi uzildi. Savdo ruxsati bekor qilindi.")
+            }
             updateNotification(snap)
             val latest = snap.trades.firstOrNull()
             if (latest != null && latest.id > lastNotifiedTradeId) {
