@@ -218,6 +218,7 @@ class OrderRouter:
             if float(stop_price) <= 0 or float(take_profit_price) <= 0:
                 raise RuntimeError("LIVE BUY protection levels must be positive")
 
+        current_price = None
         if self.risk_engine is not None:
             metadata = order.metadata or {}
             tick = await self._fresh_market_tick(account_id, order.symbol)
