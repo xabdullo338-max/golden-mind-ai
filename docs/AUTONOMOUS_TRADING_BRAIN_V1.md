@@ -30,12 +30,12 @@ The app must present three distinct, clearly labelled modes. Never silently swit
 
 1. **Binance Spot Demo (user's Binance Demo Trading account)** — first-choice realistic practice mode when available to the user's account/region. The user signs into Binance Demo Trading, creates a Demo API key in its API Management area, and enters that key into Golden Mind AI's Demo connection. Use the official Spot Demo REST base URL `https://demo-api.binance.com/api` and the matching official Demo WebSocket endpoints from the current Binance documentation. Demo funds are virtual; this mode does not place real-money trades.
 2. **Binance Spot Testnet** — separate developer test environment with its own Testnet API credentials and virtual balances. Use `https://testnet.binance.vision/api` and its Testnet WebSocket endpoints. Testnet balances and order history are isolated from the user's normal Binance account and may be reset periodically.
-3. **Binance Spot LIVE (real account)** — separate production connection using the user's normal Binance API credentials and official production Spot endpoints. LIVE mode must be visible as an available mode in the app, but must start disabled and require a deliberate, authenticated activation flow. It must never be selected by default or activated merely because credentials are saved.
+3. **Binance Spot LIVE (real account)** — implement the full production connection path and make LIVE a visible, selectable environment in the app from the first release of this feature. The user may connect and validate their real Binance account while DEMO is being tested. Saving credentials or selecting LIVE must not itself submit orders. Actual real-money order execution starts only after the user explicitly confirms the LIVE switch and turns the LIVE trading engine ON. The app must never select LIVE by default.
 
 - Each mode has its own credential record, environment identifier, API endpoint allowlist, account snapshot, order history and status indicator. Display a persistent mode banner (DEMO / TESTNET / LIVE) on every trading screen and confirmation dialog.
 - Never allow a Demo or Testnet key to be submitted to a Live endpoint, or a Live key to a Demo/Testnet endpoint. Validate the key against the selected environment before enabling controls.
 - On switching modes, stop new entries in the previous mode, reconcile/cancel orders only within that same environment according to a safe verified process, and require explicit confirmation before switching. Never carry virtual balances or positions into LIVE.
-- Default first connection workflow: Binance Spot Demo, then optional Spot Testnet for protocol/integration edge cases, then LIVE only after the user separately activates it and all safety/release gates pass.
+- Default first connection workflow: Binance Spot Demo, with Spot Testnet available as an additional integration environment. LIVE connection setup is available separately at any time, including while DEMO is being evaluated. The user can switch to LIVE and enable real orders only after reviewing the live-account confirmation screen and passing the required safety checks.
 - Binance Demo and Spot Testnet are not interchangeable. Demo is intended to provide a more realistic practice environment; Testnet is a separate developer testing network and may use independent prices/order books and periodic resets. Demo results still do not predict real trading outcomes.
 - Availability of Binance Demo is region-dependent. If unavailable in the user's account/region, clearly explain this and offer Spot Testnet; do not bypass regional eligibility.
 
@@ -52,7 +52,7 @@ The app must present three distinct, clearly labelled modes. Never silently swit
 - Include a credential test flow: validate key format, verify account endpoint, inspect permissions, confirm Spot account access, check symbol permissions and balances, and perform a non-order connectivity test. Never submit a test buy/sell order as a connection check.
 - Separate TESTNET and LIVE credentials and labels. Never reuse or silently switch keys between environments. TESTNET must be validated before any LIVE activation.
 - Use Binance Spot REST/WebSocket interfaces with signed requests, server time synchronization, rate-limit handling, listen-key/user-data event monitoring, order/fill reconciliation, and reconnect recovery.
-- Require explicit user confirmation before enabling LIVE trading. Show account identity/connection, permission summary, trading allocation, protected reserve, per-position limits, max simultaneous positions, daily loss limit and emergency stop before activation.
+- Implement a complete LIVE connection and activation flow. Allow real-account connection and read-only balance/permission checks before the user is ready to trade. Before the first LIVE order, require a separate explicit confirmation that shows account identity, LIVE banner, permission summary, trading allocation, protected reserve, per-position limits, maximum simultaneous positions, daily loss limit, estimated fees and emergency stop. Provide a prominent LIVE engine ON/OFF switch; default OFF on every fresh install/session until explicitly enabled by the authenticated user.
 - Provide immediate disconnect/revoke guidance. If compromise is suspected, freeze new orders, cancel eligible open orders only according to a verified safe procedure, and instruct the user to revoke the API key in Binance immediately.
 - Regional/account eligibility and Binance product availability must be checked in the user's own Binance account. Do not bypass regional restrictions or use VPN/proxy workarounds.
 
@@ -81,8 +81,9 @@ The app must present three distinct, clearly labelled modes. Never silently swit
 ## Safety and release gates
 
 - Keep Binance Spot only. API keys must have withdrawals disabled; never ask for withdrawal permission.
-- Keep production LIVE execution disabled until authentication, persistent state, strategy validation, TESTNET end-to-end verification, recovery tests and device/server integration tests pass.
-- A user-selected LIVE preference is not itself permission to bypass these gates.
+- Keep the LIVE connection feature available, but gate actual real-money order submission on authentication, persistent state, strategy validation, at least one complete DEMO validation run, execution/reconciliation tests and device/server integration tests.
+- The user may connect a real account and inspect balances before completing DEMO testing; this is read-only until LIVE engine activation is separately confirmed.
+- A user-selected LIVE mode or saved API key is not itself permission to submit orders; the explicit LIVE engine switch and hard risk guard are both required.
 - Server-side protective orders should be used where supported and verified; the server worker must reconcile them after reconnect.
 - PAPER/backtest remains a hidden engineering validation mode, not the primary product UI.
 - Never claim profitability. Publish realized net results after fees and slippage, drawdown, trade count, win rate, profit factor, exposure and data-quality status.
@@ -94,7 +95,7 @@ The app must present three distinct, clearly labelled modes. Never silently swit
 3. Extend indicator and signal coverage with unit tests and replay/backtest tests.
 4. Add persistent server-side position/decision state and reconciliation.
 5. Run automated tests, Android build, device-level QA, historical replay and a sustained TESTNET validation window.
-6. Only after all gates pass, present a separate explicit LIVE activation flow with tiny configurable Spot limits and emergency stop.
+6. Build the LIVE connection and read-only account validation alongside DEMO. After the user completes DEMO validation and all execution/reconciliation gates pass, allow explicit LIVE engine activation with user-configured Spot limits and an emergency stop.
 
 ## Acceptance criteria
 
