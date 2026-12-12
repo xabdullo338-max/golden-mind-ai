@@ -1,0 +1,307 @@
+package com.goldenmind.ai
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+
+/**
+ * Public Binance Spot bookTicker scanner + simulated PAPER execution only.
+ *
+ * This class has no authenticated Binance client and cannot place exchange orders.
+ * It evaluates market state once per second; it does not promise or force a trade count.
+ */
+data class ScalpingTick(
+    val symbol: String,
+    val bid: Double,
+    val ask: Double,
+    val bidQuantity: Double,
+    val askQuantity: Double,
+    val eventTime: Long,
+    val receivedAt: Long
+) {
+    val mid: Double get() = (bid + ask) / 2.0
+    val spreadPct: Double get() = if (mid > 0.0) (ask - bid) / mid * 100.0 else Double.POSITIVE_INFINITY
+}
+
+data class ScalpingPaperTrade(
+    val id: Long,
+    val symbol: String,
+    val side: String,
+    val price: Double,
+    val quantity: Double,
+    val fee: Double,
+    val estimatedSlippage: Double,
+    val realizedPnl: Double?,
+    val timestamp: Long,
+    val reason: String
+)
+
+data class ScalpingPaperSnapshot(
+    val connected: Boolean,
+    val lastMessageAgeMs: Long?,
+    val analysesLastMinute: Int,
+    val paperActionsLastMinute: Int,
+    val balanceUsdt: Double,
+    val realizedPnlUsdt: Double,
+    val openPositions: Int,
+    val latestTicks: List<ScalpingTick>,
+    val trades: List<ScalpingPaperTrade>,
+    val status: String
+)
+
+class ScalpingPaperEngine(
+    private val symbols: List<String> = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT"),
+    private val initialBalanceUsdt: Double = 300.0,
+    private val maxPositionUsdt: Double = 10.0,
+    private val maxActionsPerMinute: Int = 300,
+    private val maxSpreadPct: Double = 0.08,
+    private val feeRate: Double = 0.001,
+    private val slippageRate: Double = 0.0005,
+    private val onSnapshot: (ScalpingPaperSnapshot) -> Unit
+) {
+    private data class Position(
+        val quantity: Double,
+        val entryGrossCost: Double,
+        val entryPrice: Double,
+        val openedAt: Long
+    )
+
+    private val lock = Any()
+    private val client = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+    private val ticks = ConcurrentHashMap<String, ScalpingTick>()
+    private val histories = ConcurrentHashMap<String, ArrayDeque<Double>>()
+    private val positions = mutableMapOf<String, Position>()
+    private val trades = ArrayDeque<ScalpingPaperTrade>()
+    private val actionTimes = ArrayDeque<Long>()
+    private val analysisTimes = ArrayDeque<Long>()
+    private var balance = initialBalanceUsdt
+    private var realizedPnl = 0.0
+    private var lastActionAt = mutableMapOf<String, Long>()
+    private var connected = false
+    private var lastMessageAt: Long? = null
+    private var status = "Boshlanmagan"
+    private var nextTradeId = 1L
+    private var socket: WebSocket? = null
+    private var scheduler: ScheduledExecutorService? = null
+    @Volatile private var running = false
+
+    init {
+        require(symbols.isNotEmpty()) { "Kamida bitta Spot juftligi kerak." }
+        require(symbols.all { it.matches(Regex("[A-Z0-9]{5,20}")) }) { "Noto‘g‘ri symbol." }
+        require(initialBalanceUsdt > 0.0 && maxPositionUsdt > 0.0)
+        require(maxActionsPerMinute in 1..300)
+        require(maxSpreadPct > 0.0 && feeRate >= 0.0 && slippageRate >= 0.0)
+    }
+
+    fun start() {
+        synchronized(lock) {
+            if (running) return
+            running = true
+            status = "Binance public WebSocket ulanmoqda • PAPER ONLY"
+        }
+        val streams = symbols.joinToString("/") { "${it.lowercase()}@bookTicker" }
+        val request = Request.Builder()
+            .url("wss://stream.binance.com:9443/stream?streams=$streams")
+            .build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                synchronized(lock) {
+                    connected = true
+                    status = "Ulandi • faqat PAPER"
+                }
+                publish()
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { parseTick(text) }
+                    .onSuccess { tick ->
+                        ticks[tick.symbol] = tick
+                        synchronized(lock) {
+                            lastMessageAt = tick.receivedAt
+                            val history = histories.getOrPut(tick.symbol) { ArrayDeque() }
+                            history.addLast(tick.mid)
+                            while (history.size > 8) history.removeFirst()
+                        }
+                    }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                synchronized(lock) {
+                    connected = false
+                    status = "WebSocket yopildi: $code"
+                }
+                publish()
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                synchronized(lock) {
+                    connected = false
+                    status = "WebSocket xatosi: ${t.message ?: "noma’lum"}"
+                }
+                publish()
+            }
+        })
+        scheduler = Executors.newSingleThreadScheduledExecutor()
+        scheduler?.scheduleAtFixedRate({ evaluateOnce() }, 0, 1, TimeUnit.SECONDS)
+    }
+
+    fun stop() {
+        running = false
+        socket?.close(1000, "PAPER engine stopped")
+        socket = null
+        scheduler?.shutdownNow()
+        scheduler = null
+        synchronized(lock) {
+            connected = false
+            status = "To‘xtatildi • virtual balans saqlandi faqat shu sessiyada"
+        }
+        publish()
+    }
+
+    fun snapshot(): ScalpingPaperSnapshot {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            trimTimes(analysisTimes, now)
+            trimTimes(actionTimes, now)
+            return ScalpingPaperSnapshot(
+                connected = connected,
+                lastMessageAgeMs = lastMessageAt?.let { max(0L, now - it) },
+                analysesLastMinute = analysisTimes.size,
+                paperActionsLastMinute = actionTimes.size,
+                balanceUsdt = balance,
+                realizedPnlUsdt = realizedPnl,
+                openPositions = positions.size,
+                latestTicks = symbols.mapNotNull { ticks[it] },
+                trades = trades.toList().takeLast(100).reversed(),
+                status = status
+            )
+        }
+    }
+
+    private fun parseTick(raw: String): ScalpingTick {
+        val root = JSONObject(raw)
+        val data = root.optJSONObject("data") ?: root
+        val symbol = data.getString("s").uppercase()
+        require(symbol in symbols) { "Ruxsat etilmagan symbol." }
+        val bid = data.getString("b").toDouble()
+        val ask = data.getString("a").toDouble()
+        val bidQty = data.getString("B").toDouble()
+        val askQty = data.getString("A").toDouble()
+        require(bid > 0.0 && ask >= bid && bidQty >= 0.0 && askQty >= 0.0) {
+            "Noto‘g‘ri order-book qiymatlari."
+        }
+        return ScalpingTick(
+            symbol, bid, ask, bidQty, askQty,
+            data.optLong("E", System.currentTimeMillis()),
+            System.currentTimeMillis()
+        )
+    }
+
+    private fun evaluateOnce() {
+        if (!running) return
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            trimTimes(analysisTimes, now)
+            trimTimes(actionTimes, now)
+            symbols.forEach { symbol ->
+                val tick = ticks[symbol] ?: return@forEach
+                if (now - tick.receivedAt > 2_000L) return@forEach
+                analysisTimes.addLast(now)
+                val history = histories[symbol] ?: return@forEach
+                if (history.size < 4) return@forEach
+                val prices = history.toList()
+                val momentumPct = (prices.last() - prices.first()) / prices.first() * 100.0
+                val totalQty = tick.bidQuantity + tick.askQuantity
+                val imbalance = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
+                val position = positions[symbol]
+                if (position == null) {
+                    val cooldownPassed = now - (lastActionAt[symbol] ?: 0L) >= 10_000L
+                    val strongBuy = tick.spreadPct <= maxSpreadPct &&
+                        momentumPct >= 0.015 && imbalance >= 0.56 && cooldownPassed
+                    if (strongBuy) paperBuy(tick, now, momentumPct, imbalance)
+                } else {
+                    val stopHit = tick.mid <= position.entryPrice * 0.997
+                    val takeHit = tick.mid >= position.entryPrice * 1.004
+                    val momentumReversed = momentumPct <= -0.01
+                    if (stopHit || takeHit || momentumReversed) {
+                        val reason = when {
+                            stopHit -> "Virtual stop threshold"
+                            takeHit -> "Virtual take-profit threshold"
+                            else -> "Momentum reversed"
+                        }
+                        paperSell(tick, now, reason)
+                    }
+                }
+            }
+        }
+        publish()
+    }
+
+    private fun paperBuy(tick: ScalpingTick, now: Long, momentumPct: Double, imbalance: Double) {
+        if (actionTimes.size >= maxActionsPerMinute) return
+        val spend = minOf(maxPositionUsdt, balance)
+        if (spend < 5.0) return
+        val executionPrice = tick.ask * (1.0 + slippageRate)
+        val fee = spend * feeRate
+        val quantity = (spend - fee) / executionPrice
+        if (!quantity.isFinite() || quantity <= 0.0) return
+        balance -= spend
+        positions[tick.symbol] = Position(quantity, spend, executionPrice, now)
+        lastActionAt[tick.symbol] = now
+        actionTimes.addLast(now)
+        appendTrade(
+            ScalpingPaperTrade(
+                nextTradeId++, tick.symbol, "BUY", executionPrice, quantity, fee,
+                spend * slippageRate, null, now,
+                "Momentum %.4f%%; bid share %.3f; spread %.4f%%".format(
+                    java.util.Locale.US, momentumPct, imbalance, tick.spreadPct
+                )
+            )
+        )
+    }
+
+    private fun paperSell(tick: ScalpingTick, now: Long, reason: String) {
+        if (actionTimes.size >= maxActionsPerMinute) return
+        val position = positions.remove(tick.symbol) ?: return
+        val executionPrice = tick.bid * (1.0 - slippageRate)
+        val grossProceeds = position.quantity * executionPrice
+        val fee = grossProceeds * feeRate
+        val netProceeds = grossProceeds - fee
+        val pnl = netProceeds - position.entryGrossCost
+        balance += netProceeds
+        realizedPnl += pnl
+        lastActionAt[tick.symbol] = now
+        actionTimes.addLast(now)
+        appendTrade(
+            ScalpingPaperTrade(
+                nextTradeId++, tick.symbol, "SELL", executionPrice, position.quantity, fee,
+                grossProceeds * slippageRate, pnl, now, reason
+            )
+        )
+    }
+
+    private fun appendTrade(trade: ScalpingPaperTrade) {
+        trades.addLast(trade)
+        while (trades.size > 500) trades.removeFirst()
+    }
+
+    private fun trimTimes(queue: ArrayDeque<Long>, now: Long) {
+        while (queue.isNotEmpty() && now - queue.first() >= 60_000L) queue.removeFirst()
+    }
+
+    private fun publish() {
+        val value = snapshot()
+        onSnapshot(value)
+    }
+}
