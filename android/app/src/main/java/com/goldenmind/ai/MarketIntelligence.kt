@@ -136,7 +136,6 @@ object MarketIntelligence {
             volumeRatio, trend, signal, confidence, reasons, candles.last().openTime
         )
     }
-}
 
     /**
      * Educational historical simulation: EMA 9/21 crossover, RSI confirmation,
