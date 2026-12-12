@@ -94,6 +94,8 @@ class ScalpingPaperEngine(
     private var nextTradeId = 1L
     private var socket: WebSocket? = null
     private var scheduler: ScheduledExecutorService? = null
+    private var reconnectFuture: java.util.concurrent.ScheduledFuture<*>? = null
+    private var reconnectAttempt = 0
     @Volatile private var running = false
 
     init {
@@ -110,13 +112,28 @@ class ScalpingPaperEngine(
             running = true
             status = "Binance public WebSocket ulanmoqda • PAPER ONLY"
         }
+        scheduler = Executors.newSingleThreadScheduledExecutor()
+        connectWebSocket()
+        scheduler?.scheduleAtFixedRate({ evaluateOnce() }, 0, 1, TimeUnit.SECONDS)
+    }
+
+    private fun connectWebSocket() {
+        if (!running) return
         val streams = symbols.joinToString("/") { "${it.lowercase()}@bookTicker" }
         val request = Request.Builder()
             .url("wss://stream.binance.com:9443/stream?streams=$streams")
             .build()
-        socket = client.newWebSocket(request, object : WebSocketListener() {
+        val newSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(lock) {
+                    if (!running) {
+                        webSocket.close(1000, "Engine stopped")
+                        return
+                    }
+                    socket = webSocket
+                    reconnectAttempt = 0
+                    reconnectFuture?.cancel(false)
+                    reconnectFuture = null
                     connected = true
                     status = "Ulandi • faqat PAPER"
                 }
@@ -124,44 +141,70 @@ class ScalpingPaperEngine(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                runCatching { parseTick(text) }
-                    .onSuccess { tick ->
-                        ticks[tick.symbol] = tick
-                        synchronized(lock) {
-                            lastMessageAt = tick.receivedAt
-                            val history = histories.getOrPut(tick.symbol) { ArrayDeque() }
-                            history.addLast(tick.mid)
-                            while (history.size > 8) history.removeFirst()
-                        }
+                if (!running) return
+                runCatching { parseTick(text) }.onSuccess { tick ->
+                    ticks[tick.symbol] = tick
+                    synchronized(lock) {
+                        lastMessageAt = tick.receivedAt
+                        val history = histories.getOrPut(tick.symbol) { ArrayDeque() }
+                        history.addLast(tick.mid)
+                        while (history.size > 8) history.removeFirst()
                     }
+                }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 synchronized(lock) {
-                    connected = false
-                    status = "WebSocket yopildi: $code"
+                    if (socket === webSocket) {
+                        socket = null
+                        connected = false
+                        status = "WebSocket yopildi: $code • qayta ulanish kutilmoqda"
+                    }
                 }
+                scheduleReconnect()
                 publish()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 synchronized(lock) {
-                    connected = false
-                    status = "WebSocket xatosi: ${t.message ?: "noma’lum"}"
+                    if (socket === webSocket) {
+                        socket = null
+                        connected = false
+                        status = "WebSocket xatosi • qayta ulanish kutilmoqda"
+                    }
                 }
+                scheduleReconnect()
                 publish()
             }
         })
-        scheduler = Executors.newSingleThreadScheduledExecutor()
-        scheduler?.scheduleAtFixedRate({ evaluateOnce() }, 0, 1, TimeUnit.SECONDS)
+        synchronized(lock) {
+            if (running && socket == null) socket = newSocket else newSocket.cancel()
+        }
+    }
+
+    private fun scheduleReconnect() {
+        synchronized(lock) {
+            if (!running || scheduler == null || reconnectFuture?.isDone == false) return
+            reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(8)
+            val delaySeconds = (1L shl (reconnectAttempt - 1)).coerceAtMost(60L)
+            status = "Internet tiklanishi kutilmoqda • ${delaySeconds}s"
+            reconnectFuture = scheduler?.schedule({
+                if (running) connectWebSocket()
+            }, delaySeconds, TimeUnit.SECONDS)
+        }
     }
 
     fun stop() {
         running = false
+        synchronized(lock) {
+            reconnectFuture?.cancel(true)
+            reconnectFuture = null
+        }
         socket?.close(1000, "PAPER engine stopped")
         socket = null
         scheduler?.shutdownNow()
         scheduler = null
+        client.dispatcher.executorService.shutdown()
         synchronized(lock) {
             connected = false
             status = "To‘xtatildi • virtual balans saqlandi faqat shu sessiyada"
