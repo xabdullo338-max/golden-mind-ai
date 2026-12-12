@@ -24,6 +24,23 @@ Separate specialist services with explicit contracts:
 
 The AI may choose BUY/HOLD/REDUCE/CLOSE only inside deterministic risk limits. It cannot override the risk guard, invent prices, trade stale feeds, increase position size after losses, or enable withdrawals.
 
+## Binance Connection Center (real Spot account integration)
+
+- Add a dedicated Binance Connection Center in Settings with a guided setup wizard, clear connection state, permission audit, API health check, last successful sync, and safe disconnect/revoke instructions.
+- The user creates the API key from their own Binance account's API Management page; Golden Mind AI does not generate or request the user's Binance credentials. Explain that the user receives an API Key and Secret Key (or configures a supported asymmetric key pair where implemented).
+- Provide two separately labelled connection stages:
+  1. Read-only connection for balances, account state, market/account data and order history.
+  2. Spot trading permission only, enabled by the user after the read-only test succeeds and after the app explains the risks.
+- Require Binance Spot trading permission only for order placement/cancellation. Never request or enable withdrawals, universal transfers, margin borrowing/repayment, margin trading, or futures permissions. Reject a key if withdrawal/transfer or disallowed permissions are detected where Binance exposes them.
+- API secrets must be sent only over TLS to the authenticated backend and stored encrypted using a managed secret store/KMS or equivalent server-side encryption with strict access controls. Never store exchange secrets in Android preferences, logs, analytics, crash reports, source code, GitHub, or chat. The Android app must not directly hold production trading secrets.
+- Require IP allowlisting on the Binance API key whenever supported and compatible with the deployed worker's stable outbound IP. Show the exact worker IP(s) only after deployment verifies them; never invent an IP address. If a stable IP is unavailable, do not silently claim IP restriction is active; explain the risk and keep LIVE disabled until an approved secure deployment path exists.
+- Include a credential test flow: validate key format, verify account endpoint, inspect permissions, confirm Spot account access, check symbol permissions and balances, and perform a non-order connectivity test. Never submit a test buy/sell order as a connection check.
+- Separate TESTNET and LIVE credentials and labels. Never reuse or silently switch keys between environments. TESTNET must be validated before any LIVE activation.
+- Use Binance Spot REST/WebSocket interfaces with signed requests, server time synchronization, rate-limit handling, listen-key/user-data event monitoring, order/fill reconciliation, and reconnect recovery.
+- Require explicit user confirmation before enabling LIVE trading. Show account identity/connection, permission summary, trading allocation, protected reserve, per-position limits, max simultaneous positions, daily loss limit and emergency stop before activation.
+- Provide immediate disconnect/revoke guidance. If compromise is suspected, freeze new orders, cancel eligible open orders only according to a verified safe procedure, and instruct the user to revoke the API key in Binance immediately.
+- Regional/account eligibility and Binance product availability must be checked in the user's own Binance account. Do not bypass regional restrictions or use VPN/proxy workarounds.
+
 ## Capital allocation and protected reserve
 
 - Provide a clear user-configurable allocation control for the total account balance: the user chooses what percentage or fixed USDT amount is eligible for trading and what amount/percentage must remain protected and unavailable to the trading engine.
