@@ -20,6 +20,7 @@ from .kill_switch import EmergencySafetySystem
 from .pending_orders import PendingOrder, PendingOrderStore
 from .circuit_breaker import CircuitBreaker
 from .execution_coordinator import ExecutionCoordinator
+from .capital_allocation import CapitalAllocationBook
 
 
 class OrderRouter:
@@ -41,6 +42,7 @@ class OrderRouter:
         pending_orders: PendingOrderStore | None = None,
         circuit_breaker: CircuitBreaker | None = None,
         execution_coordinator: ExecutionCoordinator | None = None,
+        capital_allocation: CapitalAllocationBook | None = None,
     ):
         self.accounts = accounts
         self.kill_switch = kill_switch or KillSwitch()
@@ -58,6 +60,7 @@ class OrderRouter:
         self.pending_orders = pending_orders
         self.circuit_breaker = circuit_breaker or CircuitBreaker()
         self.execution_coordinator = execution_coordinator
+        self.capital_allocation = capital_allocation
 
     def _daily_loss_ok(self, account_id: str, *, live: bool) -> bool:
         # Simulated/testnet execution can proceed without a live account
@@ -307,6 +310,23 @@ class OrderRouter:
                 current_symbol_exposure=symbol_exposure,
             )
 
+        allocation_reserved = False
+        allocation_notional = 0.0
+        allocation_reservation_id = order.client_order_id
+        if order.side.value == "BUY" and self.capital_allocation is not None:
+            if current_price is None or current_price <= 0:
+                raise RuntimeError("capital allocation requires a fresh market price")
+            allocation_notional = float(order.quantity) * float(current_price)
+            try:
+                self.capital_allocation.reserve(
+                    account_id, allocation_reservation_id, allocation_notional
+                )
+                allocation_reserved = True
+            except KeyError as exc:
+                raise RuntimeError(
+                    "capital allocation must be configured before new BUY orders"
+                ) from exc
+
         key = f"{account_id}:{order.client_order_id}"
         # After a restart, broker recovery may already have hydrated this client
         # order into the lifecycle. Never submit it again just because the
@@ -339,12 +359,24 @@ class OrderRouter:
                     side=order.side.value,
                     quantity=order.quantity,
                 )
+            if allocation_reserved:
+                self.capital_allocation.commit(
+                    account_id,
+                    allocation_reservation_id,
+                    f"{order.symbol.upper()}:{order.client_order_id}",
+                )
             if self.risk_engine is not None:
                 self.risk_engine.record_order_accepted(account_id)
             self.circuit_breaker.record_success()
             return result
         except Exception as exc:
             self.idempotency.forget(key)
+            # Keep reservations for uncertain broker outcomes: the order may
+            # have reached the exchange. Release only deterministic failures.
+            error_text = str(exc).lower()
+            uncertain = any(token in error_text for token in ("timeout", "timed out", "connection", "network"))
+            if allocation_reserved and not uncertain:
+                self.capital_allocation.release(account_id, allocation_reservation_id)
             # Only broker/network uncertainty should trip the execution circuit.
             # Risk, validation, duplicate and authorization rejections are local
             # deterministic decisions and must not disable the broker for later orders.
