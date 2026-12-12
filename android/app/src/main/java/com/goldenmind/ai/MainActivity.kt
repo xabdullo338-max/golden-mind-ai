@@ -155,7 +155,7 @@ fun GoldenMindApp() {
                         Triple("Bot", Icons.Default.Bolt, 2),
                         Triple("Bozor", Icons.Default.BarChart, 3),
                         Triple("Risk", Icons.Default.Security, 4),
-                        Triple("Telefon", Icons.Default.PhoneAndroid, 5),
+                        Triple("Scalp", Icons.Default.Bolt, 5),
                         Triple("Binance", Icons.Default.Link, 6),
                         Triple("Spot savdo", Icons.Default.SwapHoriz, 7),
                         Triple("AI tahlil", Icons.Default.Insights, 8)
@@ -180,7 +180,7 @@ fun GoldenMindApp() {
                 1 -> TradeScreen(padding, api, accounts)
                 2 -> RobotScreen(padding, api)
                 3 -> MarketScreen(padding, api)
-                5 -> LocalPaperScreen(onBack = { selected = 0 })
+                5 -> ScalpingPaperScreen(onBack = { selected = 0 }, onLegacyPaper = { localMode = true })
                 6 -> BinanceConnectScreen()
                 7 -> BinanceTradeScreen()
                 8 -> MarketIntelligenceScreen()
