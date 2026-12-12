@@ -334,6 +334,7 @@ class OrderRouter:
         if order.side.value == "BUY" and self.capital_allocation is not None:
             if current_price is None or current_price <= 0:
                 raise RuntimeError("capital allocation requires a fresh market price")
+            allocation_notional = float(order.quantity) * float(current_price)
             try:
                 self.capital_allocation.reserve(
                     account_id, allocation_reservation_id, allocation_notional
