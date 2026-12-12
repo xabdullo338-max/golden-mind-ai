@@ -1,8 +1,6 @@
 package com.goldenmind.ai
 
-import android.os.Handler
-import android.os.Looper
-import androidx.compose.foundation.background
+import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,11 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private val ScalpBg = Color(0xFF090B10)
@@ -32,26 +31,23 @@ private val ScalpAccent = Color(0xFFE7B95A)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var snapshot by remember { mutableStateOf(ScalpingPaperSnapshot(
-        connected = false, lastMessageAgeMs = null, analysesLastMinute = 0,
-        paperActionsLastMinute = 0, balanceUsdt = 300.0, realizedPnlUsdt = 0.0,
-        openPositions = 0, latestTicks = emptyList(), trades = emptyList(), status = "Boshlanmagan"
-    )) }
-    val engine = remember {
-        ScalpingPaperEngine(onSnapshot = { next ->
-            mainHandler.post { snapshot = next }
-        })
-    }
-    var running by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var snapshot by remember { mutableStateOf(ScalpingForegroundService.latestSnapshot) }
 
-    DisposableEffect(engine) {
-        onDispose {
-            engine.stop()
-            running = false
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshot = ScalpingForegroundService.latestSnapshot
+            delay(1000)
         }
     }
 
+    fun serviceAction(action: String) {
+        val intent = Intent(context, ScalpingForegroundService::class.java).setAction(action)
+        if (action == ScalpingForegroundService.ACTION_START) ContextCompat.startForegroundService(context, intent)
+        else context.startService(intent)
+    }
+
+    val monitoring = snapshot.status != "Boshlanmagan" && !snapshot.status.contains("Monitoring to‘xtatildi")
     MaterialTheme(colorScheme = darkColorScheme(
         background = ScalpBg, surface = ScalpCard, primary = ScalpAccent,
         onBackground = Color.White, onSurface = Color.White
@@ -60,20 +56,12 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
             containerColor = ScalpBg,
             topBar = {
                 TopAppBar(
-                    title = {
-                        Column {
-                            Text("Golden Mind AI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text("SCALPING PAPER", color = ScalpMuted, fontSize = 10.sp)
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, "Orqaga", tint = Color.White)
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = onLegacyPaper) { Text("Eski PAPER", color = ScalpAccent, fontSize = 11.sp) }
-                    },
+                    title = { Column {
+                        Text("Golden Mind AI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("SCALPING PAPER • FON REJIMI", color = ScalpMuted, fontSize = 10.sp)
+                    } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Orqaga", tint = Color.White) } },
+                    actions = { TextButton(onClick = onLegacyPaper) { Text("Eski PAPER", color = ScalpAccent, fontSize = 11.sp) } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = ScalpBg)
                 )
             }
@@ -90,40 +78,46 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                                 Icon(Icons.Default.Bolt, null, tint = ScalpAccent, modifier = Modifier.size(24.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("Bir soniyalik bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text("Binance Spot public data • faqat virtual savdo", color = ScalpMuted, fontSize = 11.sp)
+                                    Text("Binance Spot bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text("Faqat virtual PAPER savdo • xizmat fonda ishlaydi", color = ScalpMuted, fontSize = 11.sp)
                                 }
-                                Surface(color = (if (snapshot.connected) ScalpGreen else ScalpMuted).copy(alpha = .14f), shape = RoundedCornerShape(20.dp)) {
-                                    Text(if (snapshot.connected) "ONLINE" else "OFFLINE", color = if (snapshot.connected) ScalpGreen else ScalpMuted,
+                                Surface(color = (if (snapshot.connected) ScalpGreen else ScalpRed).copy(alpha = .14f), shape = RoundedCornerShape(20.dp)) {
+                                    Text(if (snapshot.connected) "ONLINE" else "OFFLINE",
+                                        color = if (snapshot.connected) ScalpGreen else ScalpRed,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(snapshot.status, color = ScalpMuted, fontSize = 11.sp)
-                            Text(snapshot.riskStatus, color = if (snapshot.riskStatus.contains("bloklandi") || snapshot.riskStatus.contains("pauza")) ScalpRed else ScalpGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (snapshot.tradingAuthorized) "SAVDO RUXSATI: BERILGAN" else "SAVDO RUXSATI: YO‘Q",
+                                color = if (snapshot.tradingAuthorized) ScalpGreen else ScalpAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(snapshot.riskStatus, color = if (snapshot.riskStatus.contains("bloklandi") || snapshot.riskStatus.contains("pauza")) ScalpRed else ScalpGreen, fontSize = 11.sp)
                             Spacer(Modifier.height(6.dp))
                             Text("Nega savdo ochilmadi?", color = ScalpAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Text(snapshot.signalStatus, color = ScalpMuted, fontSize = 11.sp)
-                            Text("Ma’lumot yoshi: " + (snapshot.lastMessageAgeMs?.let { "${it} ms" } ?: "—"),
-                                color = ScalpMuted, fontSize = 11.sp)
+                            Text("Ma’lumot yoshi: " + (snapshot.lastMessageAgeMs?.let { "${it} ms" } ?: "—"), color = ScalpMuted, fontSize = 11.sp)
                             Spacer(Modifier.height(12.dp))
                             Button(
-                                onClick = {
-                                    if (running) {
-                                        engine.stop()
-                                        running = false
-                                    } else {
-                                        engine.start()
-                                        running = true
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (running) ScalpRed else ScalpGreen),
+                                onClick = { serviceAction(if (monitoring) ScalpingForegroundService.ACTION_STOP else ScalpingForegroundService.ACTION_START) },
+                                modifier = Modifier.fillMaxWidth().height(46.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = if (monitoring) ScalpRed else ScalpGreen),
                                 shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(if (running) "ROBOTNI TO‘XTATISH" else "PAPER ROBOTNI BOSHLASH",
-                                    color = Color(0xFF07110D), fontWeight = FontWeight.Bold)
+                            ) { Text(if (monitoring) "MONITORINGNI TO‘XTATISH" else "MONITORINGNI BOSHLASH", color = Color(0xFF07110D), fontWeight = FontWeight.Bold) }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { serviceAction(ScalpingForegroundService.ACTION_ARM) },
+                                    enabled = monitoring && snapshot.connected && !snapshot.tradingAuthorized,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("SAVDOGA RUXSAT") }
+                                OutlinedButton(
+                                    onClick = { serviceAction(ScalpingForegroundService.ACTION_DISARM) },
+                                    enabled = snapshot.tradingAuthorized,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("RUXSATNI BEKOR") }
                             }
+                            Text("Internet uzilsa savdo ruxsati avtomatik bekor qilinadi. Qayta ulanganda qo‘lda ruxsat bering.",
+                                color = ScalpMuted, fontSize = 10.sp)
                         }
                     }
                 }
@@ -140,9 +134,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                         ScalpMetric("PAPER harakatlar", snapshot.paperActionsLastMinute.toString(), Modifier.weight(1f))
                     }
                 }
-                item {
-                    Text("Bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                }
+                item { Text("Bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
                 items(snapshot.latestTicks, key = { it.symbol }) { tick ->
                     Surface(shape = RoundedCornerShape(14.dp), color = ScalpCard) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
@@ -151,7 +143,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                                 Text("$" + "%.4f".format(Locale.US, tick.mid), color = Color.White, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.height(5.dp))
-                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Spread %.4f%%".format(Locale.US, tick.spreadPct), color = ScalpMuted, fontSize = 11.sp)
                                 Text("Bid %.3f / Ask %.3f".format(Locale.US, tick.bidQuantity, tick.askQuantity), color = ScalpMuted, fontSize = 11.sp)
                             }
@@ -164,33 +156,25 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                         Text(snapshot.openPositions.toString(), color = ScalpAccent, fontWeight = FontWeight.Bold)
                     }
                 }
-                item {
-                    Text("Savdolar tarixi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                }
+                item { Text("Savdolar tarixi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
                 if (snapshot.trades.isEmpty()) {
-                    item { Text("Hozircha PAPER savdo yo‘q. Signal shartlari bajarilishini kutyapti.", color = ScalpMuted, fontSize = 12.sp) }
+                    item { Text("Hozircha PAPER savdo yo‘q. Monitoring va ruxsat holatini tekshiring.", color = ScalpMuted, fontSize = 12.sp) }
                 } else {
                     items(snapshot.trades, key = { it.id }) { trade ->
                         Surface(shape = RoundedCornerShape(12.dp), color = ScalpCard) {
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(trade.side, color = if (trade.side == "BUY") ScalpGreen else ScalpRed,
-                                        fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp))
+                                    Text(trade.side, color = if (trade.side == "BUY") ScalpGreen else ScalpRed, fontWeight = FontWeight.Bold, modifier = Modifier.width(48.dp))
                                     Text(trade.symbol, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     Text("$" + "%.4f".format(Locale.US, trade.price), color = Color.White, fontSize = 12.sp)
                                 }
                                 Text(trade.reason, color = ScalpMuted, fontSize = 10.sp)
-                                trade.realizedPnl?.let {
-                                    Text("PnL: " + "%.5f USDT".format(Locale.US, it), color = if (it >= 0) ScalpGreen else ScalpRed, fontSize = 11.sp)
-                                }
+                                trade.realizedPnl?.let { Text("PnL: " + "%.5f USDT".format(Locale.US, it), color = if (it >= 0) ScalpGreen else ScalpRed, fontSize = 11.sp) }
                             }
                         }
                     }
                 }
-                item {
-                    Text("Eslatma: bu modul faqat PAPER simulyatsiya qiladi. Haqiqiy Binance orderlari yuborilmaydi; balans va tarix hozircha faqat joriy sessiyada saqlanadi.",
-                        color = ScalpMuted, fontSize = 10.sp)
-                }
+                item { Text("Bu modul faqat PAPER simulyatsiya qiladi. Haqiqiy Binance orderlari yuborilmaydi. Xizmat to‘xtatilsa yoki Android jarayonni tugatsa, joriy sessiya holati tiklanmasligi mumkin.", color = ScalpMuted, fontSize = 10.sp) }
             }
         }
     }
