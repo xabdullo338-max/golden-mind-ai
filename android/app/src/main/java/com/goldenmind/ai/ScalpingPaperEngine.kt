@@ -100,6 +100,7 @@ class ScalpingPaperEngine(
     private var reconnectFuture: java.util.concurrent.ScheduledFuture<*>? = null
     private var reconnectAttempt = 0
     private var nextWebSocketPort = 9443
+    private var lastConnectionError: String? = null
     @Volatile private var running = false
 
     init {
@@ -141,6 +142,7 @@ class ScalpingPaperEngine(
                     }
                     socket = webSocket
                     reconnectAttempt = 0
+                    lastConnectionError = null
                     reconnectFuture?.cancel(false)
                     reconnectFuture = null
                     connected = true
@@ -167,7 +169,8 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
-                        status = "WebSocket yopildi: kod $code, sabab: " + (reason.ifBlank { "ko‘rsatilmagan" }) + " • keyingi port " + nextWebSocketPort
+                        lastConnectionError = "WebSocket yopildi: kod $code, sabab: " + (reason.ifBlank { "ko‘rsatilmagan" })
+                        status = lastConnectionError ?: "WebSocket yopildi"
                     }
                 }
                 scheduleReconnect()
@@ -179,7 +182,8 @@ class ScalpingPaperEngine(
                     if (socket === webSocket) {
                         socket = null
                         connected = false
-                        status = "WebSocket xatosi: " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q") + " • keyingi port " + nextWebSocketPort
+                        lastConnectionError = "WebSocket xatosi: " + t.javaClass.simpleName + ": " + (t.message ?: "sabab ko‘rsatilmagan") + " • HTTP " + (response?.code?.toString() ?: "javob yo‘q")
+                        status = lastConnectionError ?: "WebSocket xatosi"
                     }
                 }
                 scheduleReconnect()
@@ -196,7 +200,7 @@ class ScalpingPaperEngine(
             if (!running || scheduler == null || socket != null || reconnectFuture?.isDone == false) return
             reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(8)
             val delaySeconds = (1L shl (reconnectAttempt - 1)).coerceAtMost(60L)
-            status = "Internet tiklanishi kutilmoqda • ${delaySeconds}s"
+            status = (lastConnectionError?.let { it + " • " } ?: "") + "Qayta ulanish: ${delaySeconds}s • port $nextWebSocketPort"
             reconnectFuture = scheduler?.schedule({
                 if (running) connectWebSocket()
             }, delaySeconds, TimeUnit.SECONDS)
