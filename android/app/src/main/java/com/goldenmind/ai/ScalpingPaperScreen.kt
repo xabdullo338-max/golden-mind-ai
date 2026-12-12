@@ -101,6 +101,9 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                             Spacer(Modifier.height(12.dp))
                             Text(snapshot.status, color = ScalpMuted, fontSize = 11.sp)
                             Text(snapshot.riskStatus, color = if (snapshot.riskStatus.contains("bloklandi") || snapshot.riskStatus.contains("pauza")) ScalpRed else ScalpGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Nega savdo ochilmadi?", color = ScalpAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(snapshot.signalStatus, color = ScalpMuted, fontSize = 11.sp)
                             Text("Ma’lumot yoshi: " + (snapshot.lastMessageAgeMs?.let { "${it} ms" } ?: "—"),
                                 color = ScalpMuted, fontSize = 11.sp)
                             Spacer(Modifier.height(12.dp))
