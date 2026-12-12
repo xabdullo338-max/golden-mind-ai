@@ -24,6 +24,17 @@ Separate specialist services with explicit contracts:
 
 The AI may choose BUY/HOLD/REDUCE/CLOSE only inside deterministic risk limits. It cannot override the risk guard, invent prices, trade stale feeds, increase position size after losses, or enable withdrawals.
 
+## Capital allocation and protected reserve
+
+- Provide a clear user-configurable allocation control for the total account balance: the user chooses what percentage or fixed USDT amount is eligible for trading and what amount/percentage must remain protected and unavailable to the trading engine.
+- Show the split prominently: total account equity, free/available balance, amount allocated to trading, protected reserve, funds locked in open orders/positions, and currently deployable balance. Distinguish unrealized PnL from free cash so the same funds are never counted twice.
+- The invariant is: trading allocation + protected reserve = configured allocatable account capital (subject to exchange-locked balances and fees); the trading engine may never use the protected reserve for new entries, averaging down, or loss recovery.
+- Default to a conservative allocation until the user changes it. Require an explicit confirmation when increasing the trading allocation or reducing the protected reserve. Decreasing allocation must not force-close positions automatically; instead block new entries and reduce exposure safely as positions close, unless the user separately confirms an exit plan.
+- Enforce allocation at the portfolio level and reserve funds atomically before parallel order submissions. Multiple concurrent signals must share the same remaining allocation budget.
+- Position sizing is a separate limit: per-trade risk, maximum notional per position, maximum simultaneous positions, symbol concentration, total exposure and daily loss limits still apply even when trading allocation is large.
+- Display the protected reserve as read-only to the bot. Do not automatically transfer, withdraw, or move funds between exchange wallets. The app only controls the trading budget available to its Spot execution engine.
+- If the account balance or exchange-reported free balance changes, reconcile it before enabling new entries. If state is stale or inconsistent, freeze new entries and preserve the reserve.
+
 ## Scalping policy
 
 - Scan a dynamically selected, liquid Binance Spot USDT universe (initial cap 30 symbols).
