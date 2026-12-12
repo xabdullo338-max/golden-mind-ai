@@ -667,18 +667,30 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var botStatus by remember { mutableStateOf<BotStatusInfo?>(null) }
+    var allocation by remember { mutableStateOf<CapitalAllocationInfo?>(null) }
+    var allocationUsdt by remember { mutableStateOf("") }
+    var allocationPct by remember { mutableStateOf("") }
+    var confirmChange by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        val result = withContext(Dispatchers.IO) { runCatching { api.botStatus() } }
-        result.onSuccess { botStatus = it }
+    fun refreshRiskData() {
+        Thread {
+            val status = runCatching { api.botStatus() }.getOrNull()
+            val capital = runCatching { api.capitalAllocation() }.getOrNull()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                botStatus = status
+                allocation = capital
+            }
+        }.start()
     }
+
+    LaunchedEffect(Unit) { refreshRiskData() }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { Header("Risk Center", "Protection before profit") }
+        item { Header("Risk Center", "Kapitalni himoyalash va savdo xavfsizligi") }
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = Card) {
                 Column(Modifier.padding(20.dp)) {
@@ -690,6 +702,83 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                     SettingRow("Kill switch", if (botStatus?.killSwitch == true) "ACTIVE" else "READY")
                     SettingRow("Bot state", if (botStatus?.enabled == true) "RUNNING" else "STOPPED")
                     SettingRow("State reconciliation", "Required before execution")
+                }
+            }
+        }
+        item {
+            Surface(shape = RoundedCornerShape(24.dp), color = Card) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("CAPITAL ALLOCATION", color = Amber, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text("Robot ishlatishi mumkin bo‘lgan mablag‘ni belgilang. Qolgan qismi himoyalangan zaxira bo‘lib qoladi.", color = Muted, fontSize = 12.sp)
+                    if (allocation?.configured == true) {
+                        val a = allocation!!
+                        SettingRow("Hisob equity", "$" + "%.2f".format(java.util.Locale.US, a.equity))
+                        SettingRow("Savdo budjeti", "$" + "%.2f".format(java.util.Locale.US, a.allocatedBudget))
+                        SettingRow("Himoyalangan zaxira", "$" + "%.2f".format(java.util.Locale.US, a.protectedReserve))
+                        SettingRow("Band qilingan", "$" + "%.2f".format(java.util.Locale.US, a.reservedNotional))
+                        SettingRow("Pozitsiyalarda", "$" + "%.2f".format(java.util.Locale.US, a.deployedNotional))
+                        SettingRow("Yangi savdo uchun", "$" + "%.2f".format(java.util.Locale.US, a.availableBudget))
+                        SettingRow("Ajratilgan ulush", "%.1f%%".format(java.util.Locale.US, a.allocationPct))
+                    } else {
+                        Text("Kapital taqsimoti hali sozlanmagan. Hisob Binance bilan sinxronlangan bo‘lishi kerak.", color = Amber, fontSize = 12.sp)
+                    }
+                    OutlinedTextField(
+                        value = allocationUsdt,
+                        onValueChange = { allocationUsdt = it.filter { ch -> ch.isDigit() || ch == '.' }; allocationPct = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Savdo budjeti (USDT)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = allocationPct,
+                        onValueChange = { allocationPct = it.filter { ch -> ch.isDigit() || ch == '.' }; allocationUsdt = "" },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Yoki equity foizi (1–100%)") },
+                        singleLine = true
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmChange, onCheckedChange = { confirmChange = it })
+                        Text("Mavjud budjetni o‘zgartirishga roziman", color = Muted, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val amount = allocationUsdt.toDoubleOrNull()
+                            val pct = allocationPct.toDoubleOrNull()
+                            if ((amount == null) == (pct == null)) {
+                                message = "USDT miqdori yoki foizdan faqat bittasini kiriting."
+                            } else {
+                                busy = true
+                                message = null
+                                Thread {
+                                    try {
+                                        val saved = api.setCapitalAllocation(
+                                            amountUsdt = amount,
+                                            percentage = pct,
+                                            confirmChange = confirmChange
+                                        )
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            allocation = saved
+                                            allocationUsdt = ""
+                                            allocationPct = ""
+                                            confirmChange = false
+                                            busy = false
+                                            message = "Kapital taqsimoti saqlandi."
+                                        }
+                                    } catch (e: Exception) {
+                                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                            busy = false
+                                            message = "Saqlash amalga oshmadi: " + (e.message ?: "xatolik")
+                                        }
+                                    }
+                                }.start()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text(if (busy) "SAQLANMOQDA…" else "KAPITALNI SAQLASH", fontWeight = FontWeight.Bold) }
+                    Text("Budjetni kamaytirish ochiq pozitsiyalar va band qilingan mablag‘dan past bo‘lishi mumkin emas.", color = Muted, fontSize = 10.sp)
                 }
             }
         }
@@ -719,9 +808,7 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Blue),
                 shape = RoundedCornerShape(14.dp)
-            ) {
-                Text(if (busy) "RESETTING…" else "RESET KILL SWITCH", fontWeight = FontWeight.ExtraBold)
-            }
+            ) { Text(if (busy) "RESETTING…" else "RESET KILL SWITCH", fontWeight = FontWeight.ExtraBold) }
         }
         item {
             Button(
@@ -746,16 +833,13 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Red),
-                shape = RoundedCornerShape(16.dp),
-                content = {
-                    Icon(Icons.Default.Warning, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (busy) "STOPPING…" else "EMERGENCY STOP", fontWeight = FontWeight.ExtraBold)
-                }
-            )
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.Warning, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (busy) "STOPPING…" else "EMERGENCY STOP", fontWeight = FontWeight.ExtraBold)
+            }
         }
-        message?.let {
-            item { Text(it, color = if (it.startsWith("Emergency stop failed")) Red else Green, fontSize = 12.sp) }
-        }
+        message?.let { item { Text(it, color = if (it.contains("failed", true) || it.contains("amalga oshmadi")) Red else Green, fontSize = 12.sp) } }
     }
 }
