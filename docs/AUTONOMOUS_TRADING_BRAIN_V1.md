@@ -29,9 +29,11 @@ The AI may choose BUY/HOLD/REDUCE/CLOSE only inside deterministic risk limits. I
 - Scan a dynamically selected, liquid Binance Spot USDT universe (initial cap 30 symbols).
 - Evaluate fast market data, but use closed candles for slower indicators and freshness checks for order-book data.
 - Support 1m/5m/15m context, plus spread, volatility, volume and order-book imbalance filters.
-- 10–15 round-trip trades per hour is a ceiling/goal for evaluation, never a quota. No-trade is the correct decision when expected edge after fees/slippage is inadequate.
-- Every candidate must estimate fees, spread, slippage and expected adverse movement before order submission.
-- Enforce a configurable per-hour order/round-trip ceiling and per-symbol cooldown. No martingale, leverage, margin, futures or unbounded sizing.
+- Parallel multi-position scalping is required: multiple independent Spot positions may be opened in the same second when separate symbols produce valid signals and all portfolio/risk checks pass. Positions may close independently at different times.
+- There is no target of 10–15 trades per hour. Concurrency is controlled by configurable maximum simultaneous positions, total portfolio exposure, per-symbol exposure, available balance, exchange rate limits and risk budget. The initial cap should be configurable (for example, 10 simultaneous positions during validation), not unlimited.
+- The engine must evaluate each candidate atomically against the latest portfolio state so simultaneous signals cannot overspend available balance or exceed exposure limits. Reserve capital/risk before submitting each order; handle partial fills, rejected orders and duplicate signals idempotently.
+- Every candidate must estimate fees, spread, slippage and expected adverse movement before order submission. No-trade is the correct decision when post-cost edge is inadequate.
+- Enforce per-symbol cooldown and exchange/API rate limits. No martingale, leverage, margin, futures or unbounded sizing.
 
 ## Safety and release gates
 
