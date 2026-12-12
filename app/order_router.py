@@ -330,21 +330,23 @@ class OrderRouter:
             raise RuntimeError(decision.reason)
 
         allocation_reserved = False
-        allocation_notional = 0.0
         allocation_reservation_id = order.client_order_id
         if order.side.value == "BUY" and self.capital_allocation is not None:
             if current_price is None or current_price <= 0:
                 raise RuntimeError("capital allocation requires a fresh market price")
-            allocation_notional = float(order.quantity) * float(current_price)
             try:
                 self.capital_allocation.reserve(
                     account_id, allocation_reservation_id, allocation_notional
                 )
                 allocation_reserved = True
             except KeyError as exc:
+                self.idempotency.forget(key)
                 raise RuntimeError(
                     "capital allocation must be configured before new BUY orders"
                 ) from exc
+            except Exception:
+                self.idempotency.forget(key)
+                raise
 
 
         broker_accepted = False
