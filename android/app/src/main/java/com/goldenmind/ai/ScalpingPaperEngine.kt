@@ -55,11 +55,12 @@ data class ScalpingPaperSnapshot(
     val openPositions: Int,
     val latestTicks: List<ScalpingTick>,
     val trades: List<ScalpingPaperTrade>,
-    val status: String
+    val status: String,
+    val riskStatus: String = "Risk guard: faol"
 )
 
 class ScalpingPaperEngine(
-    private val symbols: List<String> = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT"),
+    private val symbols: List<String> = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"),
     private val initialBalanceUsdt: Double = 300.0,
     private val maxPositionUsdt: Double = 10.0,
     private val maxActionsPerMinute: Int = 300,
@@ -82,6 +83,8 @@ class ScalpingPaperEngine(
     private val ticks = ConcurrentHashMap<String, ScalpingTick>()
     private val histories = ConcurrentHashMap<String, ArrayDeque<Double>>()
     private val positions = mutableMapOf<String, Position>()
+    private val riskPolicy = ScalpRiskPolicy()
+    private var riskStatus = "Risk guard: faol"
     private val trades = ArrayDeque<ScalpingPaperTrade>()
     private val actionTimes = ArrayDeque<Long>()
     private val analysisTimes = ArrayDeque<Long>()
@@ -226,7 +229,8 @@ class ScalpingPaperEngine(
                 openPositions = positions.size,
                 latestTicks = symbols.mapNotNull { ticks[it] },
                 trades = trades.toList().takeLast(100).reversed(),
-                status = status
+                status = status,
+                riskStatus = riskStatus
             )
         }
     }
@@ -256,6 +260,7 @@ class ScalpingPaperEngine(
         synchronized(lock) {
             trimTimes(analysisTimes, now)
             trimTimes(actionTimes, now)
+            riskPolicy.refreshDay(now, currentEquity())
             symbols.forEach { symbol ->
                 val tick = ticks[symbol] ?: return@forEach
                 if (now - tick.receivedAt > 2_000L) return@forEach
@@ -292,8 +297,27 @@ class ScalpingPaperEngine(
 
     private fun paperBuy(tick: ScalpingTick, now: Long, momentumPct: Double, imbalance: Double) {
         if (actionTimes.size >= maxActionsPerMinute) return
-        val spend = minOf(maxPositionUsdt, balance)
-        if (spend < 5.0) return
+        val equity = currentEquity()
+        val exposure = currentOpenExposure()
+        val block = riskPolicy.entryBlockReason(equity, exposure, positions.size, positions.containsKey(tick.symbol))
+        if (block != null) {
+            riskStatus = block
+            return
+        }
+        val spend = riskPolicy.allowedNotional(
+            equity = equity,
+            openExposure = exposure,
+            availableBalance = balance,
+            maxPositionNotional = maxPositionUsdt,
+            stopDistancePct = 0.003,
+            feeRate = feeRate,
+            slippageRate = slippageRate
+        )
+        if (spend < 5.0) {
+            riskStatus = "Risk sizing: ajratilgan summa minimal 5 USDT dan kam"
+            return
+        }
+        riskStatus = "Risk guard: faol • risk/trade 0.25% • kunlik limit 1.5%"
         val executionPrice = tick.ask * (1.0 + slippageRate)
         val fee = spend * feeRate
         val quantity = (spend - fee) / executionPrice
@@ -323,6 +347,13 @@ class ScalpingPaperEngine(
         val pnl = netProceeds - position.entryGrossCost
         balance += netProceeds
         realizedPnl += pnl
+        riskPolicy.onClosedTrade(pnl)
+        riskPolicy.refreshDay(now, currentEquity())
+        riskStatus = when {
+            riskPolicy.isDailyLossLocked() -> "Kunlik zarar limiti 1.5%: yangi pozitsiyalar bloklandi"
+            riskPolicy.consecutiveLossCount() >= 4 -> "Ketma-ket 4 ta zarar: pauza"
+            else -> "Risk guard: faol • ketma-ket zarar ${riskPolicy.consecutiveLossCount()}/4"
+        }
         lastActionAt[tick.symbol] = now
         actionTimes.addLast(now)
         appendTrade(
@@ -331,6 +362,20 @@ class ScalpingPaperEngine(
                 grossProceeds * slippageRate, pnl, now, reason
             )
         )
+    }
+
+    private fun currentOpenExposure(): Double = positions.entries.sumOf { (symbol, position) ->
+        val markPrice = ticks[symbol]?.bid ?: position.entryPrice
+        position.quantity * markPrice
+    }
+
+    private fun currentEquity(): Double {
+        val liquidationValue = positions.entries.sumOf { (symbol, position) ->
+            val markPrice = ticks[symbol]?.bid ?: position.entryPrice
+            val netPrice = markPrice * (1.0 - slippageRate) * (1.0 - feeRate)
+            position.quantity * netPrice
+        }
+        return balance + liquidationValue
     }
 
     private fun appendTrade(trade: ScalpingPaperTrade) {
