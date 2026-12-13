@@ -146,6 +146,12 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                         ScalpMetric("PAPER harakatlar", snapshot.paperActionsLastMinute.toString(), Modifier.weight(1f))
                     }
                 }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ScalpMetric("Hisob nazorati", if (snapshot.accountingBalanced) "MOS" else "XATO", Modifier.weight(1f), if (snapshot.accountingBalanced) ScalpGreen else ScalpRed)
+                        ScalpMetric("Balans farqi", "%.5f USDT".format(Locale.US, snapshot.accountingDriftUsdt), Modifier.weight(1f), if (snapshot.accountingBalanced) ScalpGreen else ScalpRed)
+                    }
+                }
                 item { Text("Bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
                 items(snapshot.latestTicks, key = { it.symbol }) { tick ->
                     Surface(shape = RoundedCornerShape(14.dp), color = ScalpCard) {
