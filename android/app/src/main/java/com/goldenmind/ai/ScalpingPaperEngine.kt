@@ -58,7 +58,9 @@ data class ScalpingPaperSnapshot(
     val status: String,
     val riskStatus: String = "Risk guard: faol",
     val signalStatus: String = "Signal diagnostikasi: ma’lumot kutilmoqda",
-    val tradingAuthorized: Boolean = false
+    val tradingAuthorized: Boolean = false,
+    val opportunityScore: Int = 0,
+    val activeStrategy: String = "SCANNING"
 )
 
 class ScalpingPaperEngine(
@@ -88,6 +90,8 @@ class ScalpingPaperEngine(
     private val riskPolicy = ScalpRiskPolicy()
     private var riskStatus = "Risk guard: faol"
     private var signalStatus = "Signal diagnostikasi: ma’lumot kutilmoqda"
+    private var latestOpportunityScore = 0
+    private var latestStrategy = "SCANNING"
     private val trades = ArrayDeque<ScalpingPaperTrade>()
     private val actionTimes = ArrayDeque<Long>()
     private val analysisTimes = ArrayDeque<Long>()
@@ -267,7 +271,9 @@ class ScalpingPaperEngine(
                 status = status,
                 riskStatus = riskStatus,
                 signalStatus = signalStatus,
-                tradingAuthorized = tradingAuthorized
+                tradingAuthorized = tradingAuthorized,
+                opportunityScore = latestOpportunityScore,
+                activeStrategy = latestStrategy
             )
         }
     }
@@ -368,10 +374,23 @@ class ScalpingPaperEngine(
             }
             riskPolicy.refreshDay(now, currentEquity())
             val blockers = mutableListOf<String>()
+            val candidates = symbols.mapNotNull { symbol ->
+                val tick = ticks[symbol] ?: return@mapNotNull null
+                if (now - tick.receivedAt > 2_000L) return@mapNotNull null
+                val history = histories[symbol]?.toList() ?: return@mapNotNull null
+                if (history.size < 6) return@mapNotNull null
+                OpportunityRadar.evaluate(tick, history, maxSpreadPct).let { signal ->
+                    Triple(tick, symbol, signal)
+                }
+            }.sortedByDescending { it.third.score }
+            val best = candidates.firstOrNull()
+            latestOpportunityScore = best?.third?.score ?: 0
+            latestStrategy = best?.third?.strategy ?: "DATA_WARMUP"
+
             symbols.forEach { symbol ->
                 val tick = ticks[symbol]
                 if (tick == null) {
-                    blockers += "$symbol: ticker hali kelmadi"
+                    blockers += "$symbol: ticker kutilmoqda"
                     return@forEach
                 }
                 if (now - tick.receivedAt > 2_000L) {
@@ -379,38 +398,33 @@ class ScalpingPaperEngine(
                     return@forEach
                 }
                 analysisTimes.addLast(now)
-                val history = histories[symbol]
-                if (history == null || history.size < 4) {
-                    blockers += "$symbol: trend uchun ma’lumot yig‘ilyapti"
+                val history = histories[symbol]?.toList()
+                if (history == null || history.size < 6) {
+                    blockers += "$symbol: radar uchun ma’lumot yig‘ilyapti"
                     return@forEach
                 }
-                val prices = history.toList()
-                val momentumPct = (prices.last() - prices.first()) / prices.first() * 100.0
-                val totalQty = tick.bidQuantity + tick.askQuantity
-                val bidShare = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
+                val signal = OpportunityRadar.evaluate(tick, history, maxSpreadPct)
                 val position = positions[symbol]
                 if (position == null) {
-                    if (!tradingAuthorized) { blockers += "$symbol: monitoring — savdo uchun sizning ruxsatingiz kerak"; return@forEach }
+                    if (!tradingAuthorized) {
+                        blockers += "$symbol: monitoring — qo‘lda PAPER ruxsati kerak"
+                        return@forEach
+                    }
                     val cooldownPassed = now - (lastActionAt[symbol] ?: 0L) >= 10_000L
-                    val spreadOk = tick.spreadPct <= maxSpreadPct
-                    // More responsive PAPER entry thresholds; risk sizing and hard limits remain unchanged.
-                    val momentumOk = momentumPct >= 0.005
-                    val orderBookOk = bidShare >= 0.52
                     when {
-                        !spreadOk -> blockers += "$symbol: spread yuqori (${String.format(java.util.Locale.US, "%.4f", tick.spreadPct)}%)"
-                        !momentumOk -> blockers += "$symbol: momentum yetarli emas (${String.format(java.util.Locale.US, "%.4f", momentumPct)}%)"
-                        !orderBookOk -> blockers += "$symbol: xaridorlar ulushi past (${String.format(java.util.Locale.US, "%.3f", bidShare)})"
-                        !cooldownPassed -> blockers += "$symbol: 10 soniyalik kutish"
+                        tick.spreadPct > maxSpreadPct -> blockers += "$symbol: spread yuqori"
+                        !signal.eligible -> blockers += "$symbol: Opportunity Radar ${signal.score}/100 — signal yetarli emas"
+                        !cooldownPassed -> blockers += "$symbol: 10 soniyalik qayta kirish kutishi"
                         else -> {
-                            signalStatus = "$symbol: BUY signali • momentum ${String.format(java.util.Locale.US, "%.4f", momentumPct)}% • bid ${String.format(java.util.Locale.US, "%.3f", bidShare)}"
-                            paperBuy(tick, now, momentumPct, bidShare)
-                            if (positions.containsKey(symbol)) blockers += "$symbol: PAPER BUY bajarildi"
+                            signalStatus = "$symbol: ${signal.strategy} • score ${signal.score}/100 • momentum ${String.format(java.util.Locale.US, "%.4f", signal.momentumPct)}%"
+                            paperBuy(tick, now, signal.momentumPct, signal.bidShare)
+                            if (positions.containsKey(symbol)) blockers += "$symbol: PAPER BUY • ${signal.score}/100"
                         }
                     }
                 } else {
                     val stopHit = tick.mid <= position.entryPrice * 0.997
                     val takeHit = tick.mid >= position.entryPrice * 1.004
-                    val momentumReversed = momentumPct <= -0.01
+                    val momentumReversed = signal.momentumPct <= -0.01
                     if (stopHit || takeHit || momentumReversed) {
                         val reason = when {
                             stopHit -> "Virtual stop threshold"
@@ -424,7 +438,14 @@ class ScalpingPaperEngine(
                     }
                 }
             }
-            signalStatus = blockers.take(3).joinToString(" • ").ifBlank { "Signal shartlari kuzatilmoqda" }
+            signalStatus = blockers.take(3).joinToString(" • ").ifBlank { "Opportunity Radar: imkoniyatlar saralanmoqda" }
+            if (riskPolicy.cooldownRemainingMs(now) > 0L) {
+                riskStatus = "4 ta ketma-ket zarar: ${riskPolicy.cooldownRemainingMs(now) / 1000L}s cooldown"
+            } else if (riskPolicy.isDailyLossLocked()) {
+                riskStatus = "Kunlik zarar chegarasi: yangi pozitsiyalar bloklangan"
+            } else {
+                riskStatus = "Risk Guard faol • ${riskPolicy.consecutiveLossCount()}/4 ketma-ket zarar • max 15 pozitsiya"
+            }
         }
         publish()
     }
@@ -481,7 +502,7 @@ class ScalpingPaperEngine(
         val pnl = netProceeds - position.entryGrossCost
         balance += netProceeds
         realizedPnl += pnl
-        riskPolicy.onClosedTrade(pnl)
+        riskPolicy.onClosedTrade(pnl, now)
         riskPolicy.refreshDay(now, currentEquity())
         riskStatus = when {
             riskPolicy.isDailyLossLocked() -> "Kunlik zarar limiti 1.5%: yangi pozitsiyalar bloklandi"
