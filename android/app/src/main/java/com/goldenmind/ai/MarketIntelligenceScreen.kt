@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ private fun getCandles(symbol: String, interval: String): List<CandlePoint> {
 
 @Composable
 fun MarketIntelligenceScreen() {
+    val context = LocalContext.current
     var symbol by remember { mutableStateOf("BTCUSDT") }
     var interval by remember { mutableStateOf("15m") }
     var snapshot by remember { mutableStateOf<IndicatorSnapshot?>(null) }
@@ -63,6 +65,11 @@ fun MarketIntelligenceScreen() {
     var reload by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(symbol, interval, reload) {
+        if (!StrategySettings.isEnabled(context, StrategySettings.AI_INTELLIGENCE)) {
+            busy = false
+            error = "AI Market Intelligence strategiyasi o‘chirilgan. Uni Strategiyalar bo‘limidan yoqing."
+            return@LaunchedEffect
+        }
         busy = true
         error = null
         val result = withContext(Dispatchers.IO) {

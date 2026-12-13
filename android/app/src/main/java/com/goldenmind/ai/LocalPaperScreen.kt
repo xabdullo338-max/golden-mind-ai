@@ -186,7 +186,9 @@ fun LocalPaperScreen(onBack: () -> Unit) {
             result.onSuccess { fresh ->
                 market = fresh
                 error = null
-                if (running) {
+                if (running && !StrategySettings.isEnabled(context, StrategySettings.PAPER_EMA)) {
+                    status = "EMA 9/21 strategiyasi o‘chirilgan — PAPER savdo pauzada"
+                } else if (running) {
                     val (updated, action) = evaluatePaperSignal(wallet, fresh)
                     if (updated != wallet) {
                         wallet = updated
