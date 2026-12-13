@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +89,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                     Surface(shape = RoundedCornerShape(18.dp), color = ScalpCard) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Bolt, null, tint = ScalpAccent, modifier = Modifier.size(24.dp))
+                                Image(painter = painterResource(R.drawable.ic_robot_mascot), contentDescription = "Golden Mind AI robot", modifier = Modifier.size(48.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("SCALPING ENGINE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
