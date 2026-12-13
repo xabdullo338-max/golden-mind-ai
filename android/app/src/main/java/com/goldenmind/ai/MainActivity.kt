@@ -122,39 +122,49 @@ fun GoldenMindApp() {
     MaterialTheme(colorScheme = GmColors) {
         if (localMode) {
             var localTab by remember { mutableIntStateOf(0) }
-            Column(Modifier.fillMaxSize().background(Bg)) {
-                NavigationBar(containerColor = Color(0xFF0F1522)) {
-                    NavigationBarItem(
-                        selected = localTab == 0,
-                        onClick = { localTab = 0 },
-                        icon = { Icon(Icons.Default.Bolt, "Scalp") },
-                        label = { Text("Scalp") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Amber, selectedTextColor = Amber,
-                            indicatorColor = Amber.copy(alpha = .12f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
+            var activeModule by remember { mutableStateOf<String?>(null) }
+            Scaffold(
+                containerColor = Bg,
+                bottomBar = {
+                    NavigationBar(containerColor = Color(0xFF0F1522)) {
+                        val items = listOf(
+                            Triple("Menyu", Icons.Default.Dashboard, 0),
+                            Triple("Birja", Icons.Default.CandlestickChart, 1),
+                            Triple("Strategiyalar", Icons.Default.Psychology, 2),
+                            Triple("Akkaunt", Icons.Default.AccountCircle, 3)
                         )
-                    )
-                    NavigationBarItem(
-                        selected = localTab == 1,
-                        onClick = { localTab = 1 },
-                        icon = { Icon(Icons.Default.PhoneAndroid, "Telefon") },
-                        label = { Text("Telefon") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Amber, selectedTextColor = Amber,
-                            indicatorColor = Amber.copy(alpha = .12f),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
+                        items.forEach { (label, icon, index) ->
+                            NavigationBarItem(
+                                selected = localTab == index,
+                                onClick = { localTab = index; activeModule = null },
+                                icon = { Icon(icon, label) },
+                                label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = Amber, selectedTextColor = Amber,
+                                    indicatorColor = Amber.copy(alpha = .12f),
+                                    unselectedIconColor = Muted, unselectedTextColor = Muted
+                                )
+                            )
+                        }
+                    }
                 }
-                Box(Modifier.weight(1f)) {
-                    if (localTab == 0) {
-                        ScalpingPaperScreen(
-                            onBack = { localTab = 1 },
-                            onLegacyPaper = { localTab = 1 }
-                        )
-                    } else {
-                        LocalPaperScreen(onBack = { localTab = 0 })
+            ) { localPadding ->
+                Box(Modifier.fillMaxSize().padding(localPadding)) {
+                    when (localTab) {
+                        0 -> when (activeModule) {
+                            "scalp" -> ScalpingPaperScreen(onBack = { activeModule = null }, onLegacyPaper = { activeModule = "paper" })
+                            "paper" -> LocalPaperScreen(onBack = { activeModule = null })
+                            else -> LocalTradingMenuScreen(
+                                onOpenScalp = { activeModule = "scalp" },
+                                onOpenPaper = { activeModule = "paper" }
+                            )
+                        }
+                        1 -> when (activeModule) {
+                            "binance" -> BinanceConnectScreen()
+                            else -> LocalExchangeScreen(onOpenBinance = { activeModule = "binance" })
+                        }
+                        2 -> StrategyHubScreen()
+                        else -> LocalAccountScreen(onOpenExchange = { localTab = 1; activeModule = null })
                     }
                 }
             }
