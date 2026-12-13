@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,12 +28,12 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val ScalpBg = Color(0xFF090B10)
-private val ScalpCard = Color(0xFF141821)
-private val ScalpMuted = Color(0xFF929BAA)
+private val ScalpBg = Color(0xFF050812)
+private val ScalpCard = Color(0xFF0D1628)
+private val ScalpMuted = Color(0xFFA9B4C7)
 private val ScalpGreen = Color(0xFF27C997)
 private val ScalpRed = Color(0xFFFF6677)
-private val ScalpAccent = Color(0xFFE7B95A)
+private val ScalpAccent = Color(0xFFFFC62E)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,10 +72,10 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                 TopAppBar(
                     title = { Column {
                         Text("Golden Mind AI", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("SCALPING PAPER • FON REJIMI", color = ScalpMuted, fontSize = 10.sp)
+                        Text("BINANCE SPOT • PAPER EXECUTION", color = ScalpMuted, fontSize = 9.sp)
                     } },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Orqaga", tint = Color.White) } },
-                    actions = { TextButton(onClick = onLegacyPaper) { Text("Eski PAPER", color = ScalpAccent, fontSize = 11.sp) } },
+                    actions = { Surface(color = ScalpAccent.copy(alpha = .12f), shape = RoundedCornerShape(18.dp)) { Text("PAPER", color = ScalpAccent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold) } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = ScalpBg)
                 )
             }
@@ -87,11 +89,11 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                     Surface(shape = RoundedCornerShape(18.dp), color = ScalpCard) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Bolt, null, tint = ScalpAccent, modifier = Modifier.size(24.dp))
+                                Image(painter = painterResource(R.drawable.ic_robot_mascot), contentDescription = "Golden Mind AI robot", modifier = Modifier.size(48.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("Binance Spot bozor kuzatuvi", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text("Faqat virtual PAPER savdo • xizmat fonda ishlaydi", color = ScalpMuted, fontSize = 11.sp)
+                                    Text("SCALPING ENGINE", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                                    Text("Bozor oqimi • signal tahlili • virtual ijro", color = ScalpMuted, fontSize = 10.sp)
                                 }
                                 Surface(color = (if (snapshot.connected) ScalpGreen else ScalpRed).copy(alpha = .14f), shape = RoundedCornerShape(20.dp)) {
                                     Text(if (snapshot.connected) "ONLINE" else "OFFLINE",
@@ -101,6 +103,13 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(snapshot.status, color = ScalpMuted, fontSize = 11.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(color = ScalpAccent.copy(alpha = .12f), shape = RoundedCornerShape(12.dp)) {
+                                    Text("RADAR ${snapshot.opportunityScore}/100", color = ScalpAccent, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                                }
+                                Text(snapshot.activeStrategy.replace("_", " "), color = ScalpMuted, fontSize = 10.sp)
+                            }
                             Text(if (snapshot.tradingAuthorized) "SAVDO RUXSATI: BERILGAN" else "SAVDO RUXSATI: YO‘Q",
                                 color = if (snapshot.tradingAuthorized) ScalpGreen else ScalpAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(snapshot.riskStatus, color = if (snapshot.riskStatus.contains("bloklandi") || snapshot.riskStatus.contains("pauza")) ScalpRed else ScalpGreen, fontSize = 11.sp)
@@ -164,7 +173,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Ochiq pozitsiyalar", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Ochiq PAPER pozitsiyalar • maksimum 15", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(snapshot.openPositions.toString(), color = ScalpAccent, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -186,7 +195,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                         }
                     }
                 }
-                item { Text("Bu modul faqat PAPER simulyatsiya qiladi. Haqiqiy Binance orderlari yuborilmaydi. Xizmat to‘xtatilsa yoki Android jarayonni tugatsa, joriy sessiya holati tiklanmasligi mumkin.", color = ScalpMuted, fontSize = 10.sp) }
+                item { Text("Opportunity Radar hozir bookTicker va qisqa narx tarixiga asoslanadi. Depth, real trade-flow, candle timeframe va arbitrage modullari alohida ma’lumot oqimlari qo‘shilgach faollashadi. Bu modul faqat PAPER simulyatsiya qiladi; haqiqiy Binance orderlari yuborilmaydi.", color = ScalpMuted, fontSize = 10.sp) }
             }
         }
     }

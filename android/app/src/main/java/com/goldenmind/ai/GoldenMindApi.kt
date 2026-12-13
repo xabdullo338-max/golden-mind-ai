@@ -35,6 +35,16 @@ data class AccountState(
 data class OrderResult(val status: String, val symbol: String, val side: String, val quantity: Double, val price: Double?)
 data class MarketTickInfo(val symbol: String, val price: Double, val bid: Double?, val ask: Double?, val spreadPct: Double?, val volume: Double?, val timestamp: String)
 data class RiskSnapshotInfo(val equity: Double, val cash: Double, val realizedPnl: Double, val unrealizedPnl: Double, val dailyLossPct: Double, val openPositions: Int)
+data class CapitalAllocationInfo(
+    val configured: Boolean,
+    val equity: Double = 0.0,
+    val allocatedBudget: Double = 0.0,
+    val protectedReserve: Double = 0.0,
+    val reservedNotional: Double = 0.0,
+    val deployedNotional: Double = 0.0,
+    val availableBudget: Double = 0.0,
+    val allocationPct: Double = 0.0
+)
 data class OrderHistoryInfo(val clientOrderId: String, val status: String, val symbol: String, val side: String?, val quantity: Double, val price: Double?)
 data class BotStatusInfo(val enabled: Boolean, val runnerActive: Boolean, val tradingMode: String, val accountConfirmed: Boolean, val killSwitch: Boolean)
 
@@ -237,6 +247,42 @@ class GoldenMindApi(
             json.optDouble("unrealized_pnl"),
             json.optDouble("daily_loss_pct"),
             json.optInt("open_positions")
+        )
+    }
+
+    fun capitalAllocation(): CapitalAllocationInfo {
+        val json = JSONObject(request("/capital-allocation"))
+        return CapitalAllocationInfo(
+            configured = json.optBoolean("configured"),
+            equity = json.optDouble("equity"),
+            allocatedBudget = json.optDouble("allocated_budget"),
+            protectedReserve = json.optDouble("protected_reserve"),
+            reservedNotional = json.optDouble("reserved_notional"),
+            deployedNotional = json.optDouble("deployed_notional"),
+            availableBudget = json.optDouble("available_budget"),
+            allocationPct = json.optDouble("allocation_pct")
+        )
+    }
+
+    fun setCapitalAllocation(amountUsdt: Double? = null, percentage: Double? = null, confirmChange: Boolean = false): CapitalAllocationInfo {
+        require((amountUsdt == null) xor (percentage == null)) {
+            "USDT miqdori yoki foizdan faqat bittasini kiriting."
+        }
+        val body = JSONObject().apply {
+            if (amountUsdt != null) put("allocation_amount", amountUsdt)
+            if (percentage != null) put("allocation_pct", percentage)
+            put("confirm_change", confirmChange)
+        }
+        val json = JSONObject(request("/capital-allocation", "POST", body.toString()))
+        return CapitalAllocationInfo(
+            configured = json.optBoolean("configured"),
+            equity = json.optDouble("equity"),
+            allocatedBudget = json.optDouble("allocated_budget"),
+            protectedReserve = json.optDouble("protected_reserve"),
+            reservedNotional = json.optDouble("reserved_notional"),
+            deployedNotional = json.optDouble("deployed_notional"),
+            availableBudget = json.optDouble("available_budget"),
+            allocationPct = json.optDouble("allocation_pct")
         )
     }
 
