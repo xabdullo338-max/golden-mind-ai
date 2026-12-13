@@ -101,6 +101,13 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(snapshot.status, color = ScalpMuted, fontSize = 11.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(color = ScalpAccent.copy(alpha = .12f), shape = RoundedCornerShape(12.dp)) {
+                                    Text("RADAR ${snapshot.opportunityScore}/100", color = ScalpAccent, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                                }
+                                Text(snapshot.activeStrategy.replace("_", " "), color = ScalpMuted, fontSize = 10.sp)
+                            }
                             Text(if (snapshot.tradingAuthorized) "SAVDO RUXSATI: BERILGAN" else "SAVDO RUXSATI: YO‘Q",
                                 color = if (snapshot.tradingAuthorized) ScalpGreen else ScalpAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Text(snapshot.riskStatus, color = if (snapshot.riskStatus.contains("bloklandi") || snapshot.riskStatus.contains("pauza")) ScalpRed else ScalpGreen, fontSize = 11.sp)
@@ -164,7 +171,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                 }
                 item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Ochiq pozitsiyalar", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Ochiq PAPER pozitsiyalar • maksimum 15", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(snapshot.openPositions.toString(), color = ScalpAccent, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -186,7 +193,7 @@ fun ScalpingPaperScreen(onBack: () -> Unit, onLegacyPaper: () -> Unit) {
                         }
                     }
                 }
-                item { Text("Bu modul faqat PAPER simulyatsiya qiladi. Haqiqiy Binance orderlari yuborilmaydi. Xizmat to‘xtatilsa yoki Android jarayonni tugatsa, joriy sessiya holati tiklanmasligi mumkin.", color = ScalpMuted, fontSize = 10.sp) }
+                item { Text("Opportunity Radar hozir bookTicker va qisqa narx tarixiga asoslanadi. Depth, real trade-flow, candle timeframe va arbitrage modullari alohida ma’lumot oqimlari qo‘shilgach faollashadi. Bu modul faqat PAPER simulyatsiya qiladi; haqiqiy Binance orderlari yuborilmaydi.", color = ScalpMuted, fontSize = 10.sp) }
             }
         }
     }
