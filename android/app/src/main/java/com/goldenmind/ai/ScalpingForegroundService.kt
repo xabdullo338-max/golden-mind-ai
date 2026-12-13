@@ -44,7 +44,9 @@ class ScalpingForegroundService : Service() {
     private fun startMonitoring() {
         if (engine != null) return
         startForeground(NOTIFICATION_ID, buildNotification("MONITORING", "Binance Spot ma’lumotlari ulanmoqda • PAPER"))
-        val created = ScalpingPaperEngine(onSnapshot = { snap ->
+        val created = ScalpingPaperEngine(
+            isMomentumStrategyEnabled = { StrategySettings.isEnabled(this, StrategySettings.SCALP_MOMENTUM) },
+            onSnapshot = { snap ->
             if (!snap.connected && snap.tradingAuthorized) engine?.setTradingAuthorized(false)
             if (lastConnectionState != snap.connected) {
                 lastConnectionState = snap.connected
