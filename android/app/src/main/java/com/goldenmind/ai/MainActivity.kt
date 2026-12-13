@@ -619,7 +619,7 @@ fun RobotScreen(padding: PaddingValues, api: GoldenMindApi) {
                     HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Card2)
                     SettingRow("Account state", if (status?.accountConfirmed == true) "RECONCILED" else "UNCONFIRMED")
                     SettingRow("Execution gate", if (status?.killSwitch == true) "KILL SWITCH" else "ARMED")
-                    SettingRow("Opportunity Radar", "9 strategy families • signal-gated")
+                    SettingRow("Opportunity Radar", "Multi-factor scoring • PAPER")
                     SettingRow("Trade quota", "Yo‘q • faqat sifatli signal")
                     SettingRow("Loss cooldown", "4 zarar → 90 soniya")
                     SettingRow("Max spread", "0.08%")
