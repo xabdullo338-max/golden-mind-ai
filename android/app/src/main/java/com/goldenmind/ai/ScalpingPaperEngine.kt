@@ -58,7 +58,9 @@ data class ScalpingPaperSnapshot(
     val status: String,
     val riskStatus: String = "Risk guard: faol",
     val signalStatus: String = "Signal diagnostikasi: ma’lumot kutilmoqda",
-    val tradingAuthorized: Boolean = false
+    val tradingAuthorized: Boolean = false,
+    val accountingBalanced: Boolean = true,
+    val accountingDriftUsdt: Double = 0.0
 )
 
 class ScalpingPaperEngine(
@@ -120,7 +122,15 @@ class ScalpingPaperEngine(
         require(maxSpreadPct > 0.0 && feeRate >= 0.0 && slippageRate >= 0.0)
     }
 
-    fun setTradingAuthorized(authorized: Boolean) { synchronized(lock) { tradingAuthorized = authorized && connected; signalStatus = if (tradingAuthorized) "Qo‘lda savdo ruxsati berildi" else "Savdo ruxsati yo‘q — faqat monitoring" }; publish() }
+    fun setTradingAuthorized(authorized: Boolean) {
+        synchronized(lock) {
+            val check = accountingCheck()
+            tradingAuthorized = authorized && connected && check.isBalanced
+            if (authorized && !check.isBalanced) riskStatus = "HISOB XATOSI: balans farqi %.6f USDT • savdo bloklandi".format(java.util.Locale.US, check.driftUsdt)
+            signalStatus = if (tradingAuthorized) "Qo‘lda savdo ruxsati berildi" else "Savdo ruxsati yo‘q — faqat monitoring"
+        }
+        publish()
+    }
 
     fun start() {
         synchronized(lock) {
@@ -260,7 +270,9 @@ class ScalpingPaperEngine(
                 status = status,
                 riskStatus = riskStatus,
                 signalStatus = signalStatus,
-                tradingAuthorized = tradingAuthorized
+                tradingAuthorized = tradingAuthorized,
+                accountingBalanced = accountingCheck().isBalanced,
+                accountingDriftUsdt = accountingCheck().driftUsdt
             )
         }
     }
@@ -299,6 +311,11 @@ class ScalpingPaperEngine(
                 scheduleReconnect()
             }
             riskPolicy.refreshDay(now, currentEquity())
+            val accounting = accountingCheck()
+            if (!accounting.isBalanced) {
+                tradingAuthorized = false
+                riskStatus = "HISOB XATOSI: balans farqi %.6f USDT • savdo bloklandi".format(java.util.Locale.US, accounting.driftUsdt)
+            }
             val blockers = mutableListOf<String>()
             symbols.forEach { symbol ->
                 val tick = ticks[symbol]
@@ -362,6 +379,12 @@ class ScalpingPaperEngine(
     }
 
     private fun paperBuy(tick: ScalpingTick, now: Long, momentumPct: Double, imbalance: Double) {
+        val accounting = accountingCheck()
+        if (!accounting.isBalanced) {
+            tradingAuthorized = false
+            riskStatus = "HISOB XATOSI: balans farqi %.6f USDT • BUY bloklandi".format(java.util.Locale.US, accounting.driftUsdt)
+            return
+        }
         if (actionTimes.size >= maxActionsPerMinute) return
         val equity = currentEquity()
         val exposure = currentOpenExposure()
@@ -428,6 +451,11 @@ class ScalpingPaperEngine(
                 grossProceeds * slippageRate, pnl, now, reason
             )
         )
+    }
+
+    private fun accountingCheck(): PaperAccountingResult {
+        val openEntryCosts = positions.values.sumOf { it.entryGrossCost }
+        return PaperAccountingGuard.check(initialBalanceUsdt, balance, realizedPnl, openEntryCosts)
     }
 
     private fun currentOpenExposure(): Double = positions.entries.sumOf { (symbol, position) ->
