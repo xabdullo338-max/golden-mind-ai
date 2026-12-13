@@ -55,8 +55,10 @@ internal object OpportunityRadar {
         val extensionPct = (tick.mid - mean) / mean * 100.0
         val extensionScore = if (extensionPct in -0.02..0.08) 10 else 3
         val liquidityScore = if (totalQty > 0.0 && tick.bid > 0.0 && tick.ask >= tick.bid) 10 else 0
-        val score = (spreadScore + trendScore + flowScore + momentumScore +
+        val rawScore = (spreadScore + trendScore + flowScore + momentumScore +
             volatilityScore + extensionScore + liquidityScore).coerceIn(0, 100)
+        // A wide spread is a hard execution veto, not merely a scoring penalty.
+        val score = if (tick.spreadPct > maxSpreadPct) minOf(rawScore, 71) else rawScore
         val strategy = when {
             trendScore >= 15 && momentumScore >= 10 -> "TREND_MOMENTUM"
             flowScore >= 16 && momentum > 0.0 -> "ORDERBOOK_IMBALANCE"
