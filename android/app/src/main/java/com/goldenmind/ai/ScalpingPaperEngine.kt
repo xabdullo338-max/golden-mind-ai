@@ -71,6 +71,7 @@ class ScalpingPaperEngine(
     private val maxSpreadPct: Double = 0.08,
     private val feeRate: Double = 0.001,
     private val slippageRate: Double = 0.0005,
+    private val isMomentumStrategyEnabled: () -> Boolean = { true },
     private val onSnapshot: (ScalpingPaperSnapshot) -> Unit
 ) {
     private data class Position(
@@ -339,6 +340,7 @@ class ScalpingPaperEngine(
                 val bidShare = if (totalQty > 0.0) tick.bidQuantity / totalQty else 0.5
                 val position = positions[symbol]
                 if (position == null) {
+                    if (!isMomentumStrategyEnabled()) { blockers += "$symbol: Momentum strategiyasi o‘chirilgan"; return@forEach }
                     if (!tradingAuthorized) { blockers += "$symbol: monitoring — savdo uchun sizning ruxsatingiz kerak"; return@forEach }
                     val cooldownPassed = now - (lastActionAt[symbol] ?: 0L) >= 10_000L
                     val spreadOk = tick.spreadPct <= maxSpreadPct
