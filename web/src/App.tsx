@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, Bell, Bot, CandlestickChart, ChevronDown, CircleHelp, Command, Cpu, Gauge, LayoutDashboard, LogOut, Menu, Moon, Search, Settings, ShieldCheck, Sparkles, TrendingDown, TrendingUp, Wallet, X, Zap } from "lucide-react";
+import type { FormEvent } from "react";
+import { Activity, Bell, Bot, CandlestickChart, ChevronDown, CircleHelp, Command, Cpu, Gauge, LayoutDashboard, LogOut, Menu, Moon, Search, Settings, ShieldCheck, Sparkles, TrendingUp, Wallet, X, Zap } from "lucide-react";
 
 type ApiState = { health?: any; bot?: any; intelligence?: any; portfolio?: any; risk?: any };
 const API = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -18,7 +19,7 @@ function App() {
     if(!r.ok) throw new Error(body.detail||`API error ${r.status}`);
     return body;
   }
-  async function login(e:React.FormEvent) {
+  async function login(e:FormEvent) {
     e.preventDefault(); setBusy(true);setError("");
     try {
       const form=new URLSearchParams({username,password});
