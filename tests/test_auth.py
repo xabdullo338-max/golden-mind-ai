@@ -23,3 +23,19 @@ def test_short_jwt_secret_is_rejected(monkeypatch):
     monkeypatch.setenv("GMAI_JWT_SECRET", "short-secret")
     with pytest.raises(RuntimeError, match="at least 32 bytes"):
         create_access_token("admin", ["read"])
+
+
+def test_tenant_token_is_rejected_by_legacy_global_api(monkeypatch):
+    from app.tenant_auth import create_tenant_access_token
+
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    tenant_token = create_tenant_access_token(
+        "a0b1c2d3-e4f5-4678-9012-123456789abc",
+        "b0b1c2d3-e4f5-4678-9012-123456789abc",
+        "trader",
+    )
+    client = TestClient(app)
+    response = client.get(
+        "/protected/ping", headers={"Authorization": f"Bearer {tenant_token}"}
+    )
+    assert response.status_code == 401
