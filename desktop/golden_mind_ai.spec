@@ -1,15 +1,19 @@
 # PyInstaller portable onedir build for Windows.
+import os
 from PyInstaller.utils.hooks import collect_all
+
+spec_dir = os.path.abspath(SPECPATH)
+repo_root = os.path.dirname(spec_dir)
 
 app_datas, app_binaries, app_hiddenimports = collect_all("app")
 
 a = Analysis(
-    ["desktop/windows_launcher.py"],
-    pathex=["."],
+    [os.path.join(spec_dir, "windows_launcher.py")],
+    pathex=[repo_root],
     binaries=app_binaries,
     datas=app_datas + [
-        ("desktop/terminal.html", "desktop"),
-        ("desktop/.env.windows.example", "desktop"),
+        (os.path.join(spec_dir, "terminal.html"), "desktop"),
+        (os.path.join(spec_dir, ".env.windows.example"), "desktop"),
     ],
     hiddenimports=app_hiddenimports,
     hookspath=[],
