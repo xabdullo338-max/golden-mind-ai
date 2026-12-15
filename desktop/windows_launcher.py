@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 from urllib.error import URLError
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 PORT = 8765
 BASE_URL = f"http://{HOST}:{PORT}"
@@ -112,6 +112,18 @@ class DesktopLauncher:
             )
             return
         env = build_runtime_environment(os.environ, load_local_env())
+        env['GMAI_DATA_DIR'] = str(ROOT / 'data')
+        if not (ROOT / '.env').exists():
+            sample = ROOT / 'desktop' / '.env.windows.example'
+            if not sample.exists():
+                sample = ROOT / '.env.windows.example'
+            try:
+                (ROOT / '.env').write_text(sample.read_text(encoding='utf-8'), encoding='utf-8')
+                subprocess.Popen(['notepad.exe', str(ROOT / '.env')])
+                messagebox.showinfo('Birinchi sozlash', '.env yaratildi va Notepad’da ochildi. Sozlamalarni saqlang, keyin START tugmasini yana bosing.')
+            except OSError as exc:
+                messagebox.showerror('Sozlama yaratilmadi', str(exc))
+            return
         env.setdefault("GMAI_JWT_SECRET", "")
         if not env.get("GMAI_JWT_SECRET"):
             messagebox.showerror(
