@@ -11,7 +11,7 @@ if errorlevel 1 goto error
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto error
 if not exist ".env" (
-  copy ".env.example" ".env" >nul
+  copy "desktop\.env.windows.example" ".env" >nul
   echo.
   echo .env created from .env.example.
   echo Edit .env and set GMAI_JWT_SECRET, GMAI_ADMIN_USERNAME and GMAI_ADMIN_PASSWORD.
