@@ -114,9 +114,10 @@ class DesktopLauncher:
         env = build_runtime_environment(os.environ, load_local_env())
         env['GMAI_DATA_DIR'] = str(ROOT / 'data')
         if not (ROOT / '.env').exists():
-            sample = ROOT / 'desktop' / '.env.windows.example'
-            if not sample.exists():
-                sample = ROOT / '.env.windows.example'
+            bundle_root = Path(getattr(sys, "_MEIPASS", ROOT))
+            sample = bundle_root / "desktop" / ".env.windows.example"
+            if not sample.is_file():
+                sample = ROOT / "desktop" / ".env.windows.example"
             try:
                 (ROOT / '.env').write_text(sample.read_text(encoding='utf-8'), encoding='utf-8')
                 subprocess.Popen(['notepad.exe', str(ROOT / '.env')])
