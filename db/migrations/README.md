@@ -1,0 +1,29 @@
+# PostgreSQL multi-tenant foundation
+
+This directory contains the first relational schema draft for tenant isolation.
+
+## Included
+- Global user identities and tenant memberships with explicit roles.
+- Hashed, expiring, single-redemption invitation tokens.
+- Tenant-owned Binance Spot credential records (ciphertext + non-reversible fingerprint only).
+- Tenant-owned strategy and bot records.
+- Tenant audit events.
+- PostgreSQL Row Level Security (RLS) on tenant-owned tables, with a transaction-local tenant context.
+
+## Important: schema is not a production feature by itself
+The current FastAPI runtime still uses the legacy SQLite user store and process-global broker/account managers. The SQL migration is groundwork only. Do not connect the web client to tenant data or grant trader/viewer access to global trading endpoints until all of the following are implemented and tested:
+
+1. PostgreSQL connection pooling and versioned migrations.
+2. Authentication that resolves a user's active membership and adds `tenant_id`, `membership_role`, and `user_id` to the signed token.
+3. A request/transaction dependency that sets `app.tenant_id` using transaction-local `SET LOCAL` (never a persistent session setting).
+4. Platform-admin authorization separated from tenant-admin authorization.
+5. Tenant-scoped repositories for every broker account, strategy, bot, order, position, portfolio, risk snapshot, and audit record.
+6. Credential encryption/decryption only in the server-side broker adapter boundary; ciphertext and raw secrets must never appear in API responses, logs, traces, or events.
+7. Invitation redemption in one database transaction with token-hash comparison, expiry check, and atomic one-time redemption.
+8. Cross-tenant negative tests for every read and write endpoint, including WebSocket subscriptions and background workers.
+9. RLS tests using the actual non-owner application DB role. Table owners and superusers can bypass RLS unless role configuration is correct.
+
+## Applying the draft
+Do not apply automatically. Review against the deployed PostgreSQL version and migration tooling first. The application role must not be a superuser, table owner, or have `BYPASSRLS`. Set tenant context within each transaction and clear it automatically at transaction end.
+
+LIVE mode remains disabled. Only PAPER/TESTNET should be used during implementation and verification.
