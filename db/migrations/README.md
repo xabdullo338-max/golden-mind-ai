@@ -23,6 +23,20 @@ The current FastAPI runtime still uses the legacy SQLite user store and process-
 8. Cross-tenant negative tests for every read and write endpoint, including WebSocket subscriptions and background workers.
 9. RLS tests using the actual non-owner application DB role. Table owners and superusers can bypass RLS unless role configuration is correct.
 
+## Current implementation status (2026-12-15)
+
+The repository now contains standalone building blocks, but they are not yet an end-to-end authentication feature:
+
+- `app/tenant_db.py`: asyncpg pool wrapper and transaction-local RLS context; not yet initialized by the FastAPI lifespan.
+- `app/tenant_auth.py`: tenant-bound JWT issue/decode helpers; not yet connected to login or request dependencies.
+- `app/invitations.py`: hashed, expiring, one-time invitation service with transactional redemption; not yet exposed through HTTP endpoints.
+- `tests/test_tenant_db.py`, `tests/test_tenant_auth.py`, and `tests/test_invitations.py`: unit-level validation only. They do not prove behavior against a real PostgreSQL server or the production application role.
+- The latest invitation-service and invitation-test GitHub Actions runs completed successfully, but this is not a database integration test.
+
+**Security boundary:** `InvitationService.create()` accepts an `actor_role` argument and therefore must only be called by a future API layer that derives the role from a verified principal and revalidates active membership in PostgreSQL. Never accept the actor role or tenant ID as trusted client input. The redemption bootstrap uses a platform-admin RLS context to locate a token by its digest; keep that operation narrow and do not reuse it as a general tenant-data access path.
+
+No tenant registration/login routes or tenant-owned trading endpoints are enabled yet. The legacy `/token` endpoint and process-global trading runtime remain separate. Do not represent invitation codes as usable by end users until the HTTP integration and PostgreSQL migration are deployed and tested.
+
 ## Applying the draft
 Do not apply automatically. Review against the deployed PostgreSQL version and migration tooling first. The application role must not be a superuser, table owner, or have `BYPASSRLS`. Set tenant context within each transaction and clear it automatically at transaction end.
 
