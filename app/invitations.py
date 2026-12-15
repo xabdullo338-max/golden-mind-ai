@@ -99,7 +99,16 @@ class InvitationService:
             requested_role=requested_role,
             ttl_hours=ttl_hours,
         )
-        if not context.platform_admin and context.validated().tenant_id != target_tenant:
+        validated_context = context.validated()
+        if actor_role == "platform_admin" and not validated_context.platform_admin:
+            raise InvitationPermissionDenied(
+                "Platform-admin invitations require an explicit platform context"
+            )
+        if actor_role != "platform_admin" and validated_context.platform_admin:
+            raise InvitationPermissionDenied(
+                "Tenant invitations cannot use platform-admin context"
+            )
+        if not validated_context.platform_admin and validated_context.tenant_id != target_tenant:
             raise InvitationPermissionDenied("Tenant context does not match target tenant")
         try:
             actor_id = str(UUID(actor_user_id))
