@@ -96,13 +96,16 @@ class DesktopLauncher:
                 "maxfiy kalit kiriting, so‘ng qayta ishga tushiring."
             )
             return
-        if len(env["GMAI_JWT_SECRET"].encode("utf-8")) < 32:
+        if (len(env["GMAI_JWT_SECRET"].encode("utf-8")) < 32
+                or "replace-with" in env["GMAI_JWT_SECRET"].lower()):
             messagebox.showerror("Xavfsizlik", "GMAI_JWT_SECRET kamida 32 bayt bo‘lishi kerak.")
             return
         if env.get("TRADING_MODE", "PAPER").upper() != "PAPER":
             messagebox.showerror("Xavfsizlik", "Windows Desktop birinchi versiyasi faqat PAPER rejimida ishlaydi.")
             return
-        if not env.get("GMAI_ADMIN_USERNAME") or not env.get("GMAI_ADMIN_PASSWORD"):
+        if (not env.get("GMAI_ADMIN_USERNAME") or not env.get("GMAI_ADMIN_PASSWORD")
+                or len(env.get("GMAI_ADMIN_PASSWORD", "")) < 12
+                or "replace-with" in env.get("GMAI_ADMIN_PASSWORD", "").lower()):
             messagebox.showerror(
                 "Admin sozlamasi kerak",
                 "GMAI_ADMIN_USERNAME va GMAI_ADMIN_PASSWORD ni .env faylida sozlang."
