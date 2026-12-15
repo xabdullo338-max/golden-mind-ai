@@ -61,7 +61,7 @@ function App() {
       <footer>© 2026 GOLDEN MIND AI <span>BUILT FOR DISCIPLINED INTELLIGENCE</span></footer>
     </div></main></div>;
 }
-function Metric({icon,label,value,note,tone}:{icon:any,label:string,value:string,note:string,tone:string}){return <div className="metric-card"><div className={"metric-icon "+tone}>{icon}</div><span>{label}</span><strong>{value}</strong><small>{note}</small></div>}
+function Metric({icon,label,value,note,tone}:{icon:any,label:string,value:string|number,note:string,tone:string}){return <div className="metric-card"><div className={"metric-icon "+tone}>{icon}</div><span>{label}</span><strong>{value}</strong><small>{note}</small></div>}
 function Risk({label,value}:{label:string,value:string|number}){return <div className="risk-row"><span>{label}</span><b>{value}</b></div>}
 function ActivityRow({title,status}:{title:string,status:string}){return <div className="activity-row"><span><i className="status-light"/> {title}</span><b>{status}</b></div>}
 export default App;
