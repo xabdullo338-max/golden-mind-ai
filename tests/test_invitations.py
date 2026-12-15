@@ -5,7 +5,9 @@ from app.invitations import (
     InvitationPermissionDenied,
     hash_invitation_code,
     validate_invitation_request,
+    InvitationService,
 )
+from app.tenant_db import TenantContext
 
 
 TENANT = "b0b1c2d3-e4f5-4678-9012-123456789abc"
@@ -88,3 +90,29 @@ def test_invalid_tenant_id_is_rejected():
 def test_invalid_invitation_code_types_and_lengths_are_rejected(code):
     with pytest.raises(InvitationError):
         hash_invitation_code(code)
+
+
+@pytest.mark.asyncio
+async def test_platform_admin_role_cannot_use_tenant_context():
+    service = InvitationService(None)
+    with pytest.raises(InvitationPermissionDenied, match="platform context"):
+        await service.create(
+            context=TenantContext(tenant_id=TENANT),
+            actor_user_id="a0b1c2d3-e4f5-4678-9012-123456789abc",
+            actor_role="platform_admin",
+            tenant_id=TENANT,
+            requested_role="tenant_admin",
+        )
+
+
+@pytest.mark.asyncio
+async def test_tenant_admin_cannot_use_platform_context():
+    service = InvitationService(None)
+    with pytest.raises(InvitationPermissionDenied, match="platform-admin context"):
+        await service.create(
+            context=TenantContext(tenant_id=None, platform_admin=True),
+            actor_user_id="a0b1c2d3-e4f5-4678-9012-123456789abc",
+            actor_role="tenant_admin",
+            tenant_id=TENANT,
+            requested_role="viewer",
+        )
