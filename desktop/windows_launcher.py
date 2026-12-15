@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import tkinter as tk
@@ -43,6 +44,13 @@ def build_runtime_environment(
     env["LIVE_TRADING_ENABLED"] = "false"
     env["LIVE_TRADING_AUTHORIZED"] = "false"
     return env
+
+
+def is_local_port_available(host: str, port: int) -> bool:
+    """Return false when another process already owns the local TCP port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.25)
+        return probe.connect_ex((host, port)) != 0
 
 
 class DesktopLauncher:
@@ -95,6 +103,14 @@ class DesktopLauncher:
         if self.process and self.process.poll() is None:
             self.status.set("Holat: server allaqachon ishlayapti")
             return
+        if not is_local_port_available(HOST, PORT):
+            self.status.set("Holat: 8765 port band")
+            messagebox.showerror(
+                "Port band",
+                f"{HOST}:{PORT} manzilidan boshqa dastur foydalanmoqda. "
+                "Golden Mind AI begona serverga ulanmaydi. Boshqa dasturni yoping va qayta urinib ko‘ring."
+            )
+            return
         env = build_runtime_environment(os.environ, load_local_env())
         env.setdefault("GMAI_JWT_SECRET", "")
         if not env.get("GMAI_JWT_SECRET"):
@@ -131,7 +147,9 @@ class DesktopLauncher:
             messagebox.showerror("Ishga tushmadi", str(exc))
 
     def refresh_status(self) -> None:
-        if self.process and self.process.poll() is not None:
+        if self.process is None:
+            self.status.set("Holat: ishga tushmagan")
+        elif self.process.poll() is not None:
             self.status.set(f"Holat: server to‘xtadi (kod {self.process.returncode})")
         else:
             try:
@@ -139,17 +157,19 @@ class DesktopLauncher:
                     self.status.set("Holat: ONLINE — mahalliy server ishlayapti"
                                     if response.status == 200 else "Holat: server javob berdi")
             except (URLError, TimeoutError, OSError):
-                if not self.process:
-                    self.status.set("Holat: ishga tushmagan")
+                self.status.set("Holat: server javob bermayapti")
         self.root.after(2000, self.refresh_status)
 
     def open_terminal(self) -> None:
+        if self.process is None or self.process.poll() is not None:
+            messagebox.showinfo("Server ishlamayapti", "Avval START tugmasini bosing.")
+            return
         try:
             with urlopen(BASE_URL + "/health", timeout=1):
                 import webbrowser
                 webbrowser.open(BASE_URL + "/terminal")
         except (URLError, TimeoutError, OSError):
-            messagebox.showinfo("Server ishlamayapti", "Avval START tugmasini bosing.")
+            messagebox.showinfo("Server ishlamayapti", "Mahalliy server hali tayyor emas. Biroz kutib qayta urinib ko‘ring.")
 
     def stop(self) -> None:
         if self.process and self.process.poll() is None:
