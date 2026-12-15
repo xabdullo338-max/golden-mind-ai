@@ -4,6 +4,7 @@ import asyncio
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 
@@ -158,6 +159,16 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Golden Mind AI", version="1.0.0", lifespan=lifespan)
+
+@app.get("/terminal", include_in_schema=False)
+async def desktop_terminal():
+    """Serve the local desktop terminal; data endpoints remain bearer-authenticated."""
+    from pathlib import Path
+
+    terminal_file = Path(__file__).resolve().parents[1] / "desktop" / "terminal.html"
+    if not terminal_file.is_file():
+        raise HTTPException(status_code=404, detail="Desktop terminal UI is not installed")
+    return FileResponse(terminal_file, media_type="text/html")
 
 
 class OrderIn(BaseModel):
