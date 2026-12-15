@@ -46,8 +46,10 @@ class RedeemedInvitation:
 
 def hash_invitation_code(code: str) -> str:
     """Return a deterministic SHA-256 digest; plaintext codes are never stored."""
+    if not isinstance(code, str):
+        raise InvalidInvitation("Invalid invitation")
     normalized = code.strip()
-    if len(normalized) < 32:
+    if len(normalized) < 32 or len(normalized) > 256:
         raise InvalidInvitation("Invalid invitation")
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
@@ -117,7 +119,7 @@ class InvitationService:
                 """
                 INSERT INTO invitations
                     (tenant_id, created_by, token_hash, role, expires_at)
-                VALUES ($1::uuid, $2::uuid, $3, $4, now() + ($5 * interval '1 hour'))
+                VALUES ($1::uuid, $2::uuid, $3, $4, now() + ($5::int * interval '1 hour'))
                 RETURNING id, tenant_id, role, expires_at
                 """,
                 target_tenant,
@@ -156,14 +158,22 @@ class InvitationService:
         email: str | None = None,
     ) -> RedeemedInvitation:
         """Create identity + membership and consume the code in one transaction."""
+        if not isinstance(username, str):
+            raise InvitationError("Username must contain 3 to 64 characters")
         normalized_username = username.strip()
         if not 3 <= len(normalized_username) <= 64:
             raise InvitationError("Username must contain 3 to 64 characters")
-        if not password_hash or len(password_hash) < 20:
+        if not isinstance(password_hash, str) or len(password_hash) < 20:
             raise InvitationError("A valid precomputed password hash is required")
         if email is not None:
+            if not isinstance(email, str):
+                raise InvitationError("Invalid email")
             email = email.strip().lower() or None
-            if email is not None and (len(email) > 254 or "@" not in email):
+            if email is not None and (
+                len(email) > 254 or email.count("@") != 1
+                or email.startswith("@") or email.endswith("@")
+                or any(character.isspace() for character in email)
+            ):
                 raise InvitationError("Invalid email")
         digest = hash_invitation_code(code)
 
