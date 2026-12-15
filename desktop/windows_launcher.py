@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox, ttk
+from urllib.error import URLError
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = "127.0.0.1"
+PORT = 8765
+BASE_URL = f"http://{HOST}:{PORT}"
+
+
+class DesktopLauncher:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.process: subprocess.Popen | None = None
+        self.root.title("Golden Mind AI — Windows Desktop")
+        self.root.geometry("620x430")
+        self.root.minsize(560, 380)
+        self.root.configure(bg="#07111f")
+
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TFrame", background="#07111f")
+        style.configure("TLabel", background="#07111f", foreground="#e8eef8")
+        style.configure("Muted.TLabel", background="#07111f", foreground="#9baac0")
+        style.configure("TButton", padding=9)
+
+        outer = ttk.Frame(root, padding=24)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, text="GOLDEN MIND AI", font=("Segoe UI", 22, "bold"),
+                  foreground="#f5c451").pack(anchor="w")
+        ttk.Label(outer, text="Windows 10 / 11  •  Local PC Runtime",
+                  style="Muted.TLabel").pack(anchor="w", pady=(2, 22))
+
+        self.status = tk.StringVar(value="Holat: ishga tushmagan")
+        ttk.Label(outer, textvariable=self.status, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(outer, text="Savdo rejimi: PAPER (xavfsiz standart)",
+                  foreground="#41d6a0").pack(anchor="w", pady=(8, 18))
+
+        actions = ttk.Frame(outer)
+        actions.pack(anchor="w", fill="x")
+        ttk.Button(actions, text="START — Serverni ishga tushirish",
+                   command=self.start).pack(fill="x", pady=4)
+        ttk.Button(actions, text="TERMINALNI OCHISH",
+                   command=self.open_terminal).pack(fill="x", pady=4)
+        ttk.Button(actions, text="STOP — Serverni to‘xtatish",
+                   command=self.stop).pack(fill="x", pady=4)
+
+        ttk.Label(outer, text=f"Mahalliy manzil: {BASE_URL}/docs",
+                  style="Muted.TLabel").pack(anchor="w", pady=(18, 4))
+        ttk.Label(outer, text="Server faqat shu kompyuterda (127.0.0.1) tinglaydi. "
+                  "Oynani yopish serverni ham to‘xtatadi.",
+                  style="Muted.TLabel", wraplength=540).pack(anchor="w")
+
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.after(1000, self.refresh_status)
+
+    def start(self) -> None:
+        if self.process and self.process.poll() is None:
+            self.status.set("Holat: server allaqachon ishlayapti")
+            return
+        env = os.environ.copy()
+        env.setdefault("TRADING_MODE", "PAPER")
+        env.setdefault("APP_ENV", "desktop")
+        env.setdefault("RUN_TRADING_WORKER", "false")
+        env.setdefault("GMAI_JWT_SECRET", "")
+        if not env.get("GMAI_JWT_SECRET"):
+            messagebox.showerror(
+                "Sozlama kerak",
+                "GMAI_JWT_SECRET sozlanmagan. .env faylga kamida 32 belgili "
+                "maxfiy kalit kiriting, so‘ng qayta ishga tushiring."
+            )
+            return
+        if len(env["GMAI_JWT_SECRET"].encode("utf-8")) < 32:
+            messagebox.showerror("Xavfsizlik", "GMAI_JWT_SECRET kamida 32 bayt bo‘lishi kerak.")
+            return
+        if env.get("TRADING_MODE", "PAPER").upper() != "PAPER":
+            messagebox.showerror("Xavfsizlik", "Windows Desktop birinchi versiyasi faqat PAPER rejimida ishlaydi.")
+            return
+        if not env.get("GMAI_ADMIN_USERNAME") or not env.get("GMAI_ADMIN_PASSWORD"):
+            messagebox.showerror(
+                "Admin sozlamasi kerak",
+                "GMAI_ADMIN_USERNAME va GMAI_ADMIN_PASSWORD ni .env faylida sozlang."
+            )
+            return
+        try:
+            self.process = subprocess.Popen(
+                [sys.executable, "-m", "uvicorn", "app.main:app",
+                 "--host", HOST, "--port", str(PORT)],
+                cwd=ROOT, env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            self.status.set("Holat: server ishga tushmoqda…")
+        except OSError as exc:
+            messagebox.showerror("Ishga tushmadi", str(exc))
+
+    def refresh_status(self) -> None:
+        if self.process and self.process.poll() is not None:
+            self.status.set(f"Holat: server to‘xtadi (kod {self.process.returncode})")
+        else:
+            try:
+                with urlopen(BASE_URL + "/health", timeout=1) as response:
+                    self.status.set("Holat: ONLINE — mahalliy server ishlayapti"
+                                    if response.status == 200 else "Holat: server javob berdi")
+            except (URLError, TimeoutError, OSError):
+                if not self.process:
+                    self.status.set("Holat: ishga tushmagan")
+        self.root.after(2000, self.refresh_status)
+
+    def open_terminal(self) -> None:
+        try:
+            with urlopen(BASE_URL + "/health", timeout=1):
+                import webbrowser
+                webbrowser.open(BASE_URL + "/docs")
+        except (URLError, TimeoutError, OSError):
+            messagebox.showinfo("Server ishlamayapti", "Avval START tugmasini bosing.")
+
+    def stop(self) -> None:
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=3)
+        self.process = None
+        self.status.set("Holat: to‘xtatilgan")
+
+    def close(self) -> None:
+        self.stop()
+        self.root.destroy()
+
+
+def main() -> None:
+    root = tk.Tk()
+    DesktopLauncher(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
