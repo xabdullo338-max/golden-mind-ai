@@ -55,7 +55,8 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
         payload = jwt.decode(token, _secret(), algorithms=["HS256"])
     except InvalidTokenError as e:
         raise exc from e
-    if not payload.get("sub"):
+    if not payload.get("sub") or payload.get("typ") == "tenant_access":
+        # Tenant credentials must never enter the legacy process-global API.
         raise exc
     return payload
 
