@@ -17,6 +17,21 @@ PORT = 8765
 BASE_URL = f"http://{HOST}:{PORT}"
 
 
+def load_local_env() -> dict[str, str]:
+    """Read simple KEY=VALUE settings without logging or displaying secrets."""
+    values: dict[str, str] = {}
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return values
+    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip(chr(34)).strip(chr(39))
+    return values
+
+
 class DesktopLauncher:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -68,6 +83,8 @@ class DesktopLauncher:
             self.status.set("Holat: server allaqachon ishlayapti")
             return
         env = os.environ.copy()
+        for key, value in load_local_env().items():
+            env.setdefault(key, value)
         env.setdefault("TRADING_MODE", "PAPER")
         env.setdefault("APP_ENV", "desktop")
         env.setdefault("RUN_TRADING_WORKER", "false")
