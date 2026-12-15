@@ -65,3 +65,13 @@ def test_viewer_cannot_read_shared_portfolio(monkeypatch):
     token = create_access_token("viewer-1", ["read"])
     response = client.get("/portfolio", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
+
+def test_viewer_cannot_subscribe_to_global_event_stream(monkeypatch):
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    from app.auth import create_access_token
+    client = TestClient(app)
+    token = create_access_token("viewer-2", ["read"])
+    with client.websocket_connect(f"/ws/events?token={token}") as websocket:
+        # A denied WebSocket is closed before accept; this branch should not be reached.
+        websocket.receive_json()
+
