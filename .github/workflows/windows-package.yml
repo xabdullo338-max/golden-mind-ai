@@ -8,6 +8,12 @@ on:
       - "app/**"
       - "requirements.txt"
       - ".github/workflows/windows-package.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "app/**"
+      - "requirements.txt"
+      - ".github/workflows/windows-package.yml"
 
 jobs:
   build:
