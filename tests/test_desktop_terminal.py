@@ -1,9 +1,10 @@
 from pathlib import Path
+import socket
 
 import pytest
 
 from app.api import desktop_terminal
-from desktop.windows_launcher import build_runtime_environment
+from desktop.windows_launcher import build_runtime_environment, is_local_port_available
 
 
 @pytest.mark.asyncio
@@ -47,3 +48,18 @@ def test_desktop_environment_forces_paper_and_disables_workers_and_live():
     assert env["LIVE_TRADING_AUTHORIZED"] == "false"
     assert env["GMAI_ADMIN_USERNAME"] == "desktop-user"
     assert env["GMAI_JWT_SECRET"] == "a" * 48
+
+
+def test_local_port_probe_detects_another_process():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        assert not is_local_port_available("127.0.0.1", port)
+
+
+def test_local_port_probe_accepts_an_unused_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    assert is_local_port_available("127.0.0.1", port)
