@@ -11,7 +11,8 @@ function App() {
   const [error,setError]=useState(""); const [busy,setBusy]=useState(false);
   const [data,setData]=useState<ApiState>({}); const [loading,setLoading]=useState(false);
   const [tab,setTab]=useState("Overview"); const [mobile,setMobile]=useState(false);
-  const [lastSync,setLastSync]=useState("");\n  const apiOnline = data.health?.status === "ok";
+  const [lastSync,setLastSync]=useState("");
+  const apiOnline = data.health?.status === "ok";
   const nav=useMemo(()=>[{label:"Overview",icon:LayoutDashboard},{label:"AI Trading",icon:Bot},{label:"Market Analysis",icon:CandlestickChart},{label:"Strategies",icon:Cpu},{label:"Portfolio",icon:Wallet},{label:"Risk Management",icon:ShieldCheck},{label:"Trade History",icon:Activity},{label:"Settings",icon:Settings}],[]);
   async function request(path:string,auth=token) {
     const r=await fetch(`${API}${path}`,{headers:auth?{Authorization:`Bearer ${auth}`}:{}});
