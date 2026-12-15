@@ -21,6 +21,8 @@ class TenantLoginResult:
 
 
 _password_hash = PasswordHash.recommended()
+# A fixed dummy hash reduces the username/membership timing difference.
+_dummy_password_hash = _password_hash.hash("golden-mind-ai-invalid-login-dummy")
 
 
 async def authenticate_tenant_member(
@@ -69,6 +71,7 @@ async def authenticate_tenant_member(
         )
 
     if row is None:
+        _password_hash.verify(password, _dummy_password_hash)
         raise TenantAuthenticationFailed("Invalid username or password")
     try:
         password_valid = _password_hash.verify(password, row["password_hash"])
