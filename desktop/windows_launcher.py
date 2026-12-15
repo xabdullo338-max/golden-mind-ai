@@ -148,10 +148,11 @@ class DesktopLauncher:
             )
             return
         try:
+            command = ([sys.executable, "--server"] if getattr(sys, "frozen", False)
+                       else [sys.executable, "-m", "uvicorn", "app.main:app",
+                             "--host", HOST, "--port", str(PORT)])
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "app.main:app",
-                 "--host", HOST, "--port", str(PORT)],
-                cwd=ROOT, env=env,
+                command, cwd=ROOT, env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             self.status.set("Holat: server ishga tushmoqda…")
@@ -200,6 +201,10 @@ class DesktopLauncher:
 
 
 def main() -> None:
+    if "--server" in sys.argv:
+        import uvicorn
+        uvicorn.run("app.main:app", host=HOST, port=PORT, log_level="info")
+        return
     root = tk.Tk()
     DesktopLauncher(root)
     root.mainloop()
