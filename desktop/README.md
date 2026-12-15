@@ -19,6 +19,7 @@ The first-run launcher creates a Python virtual environment and installs the pin
 
 - Keep `.env` private; it is ignored by Git. Never paste secrets into issues or commit them.
 - Keep `TRADING_MODE=PAPER`, `RUN_TRADING_WORKER=false`, and both LIVE authorization flags false.
+- The Windows launcher forcibly sets PAPER mode, disables the trading worker, and disables both LIVE flags in its child process, regardless of conflicting parent-shell variables.
 - Do not add withdrawal permission to exchange API keys. The desktop launcher does not need an API key for its PAPER-first startup.
 - The launcher is a developer/early-access shell, not yet a signed Windows installer or polished trading dashboard.
 - The first dashboard reads health, market price, strategy signal, risk snapshot and order history from authenticated backend endpoints. Detailed charts, strategy controls and journal screens are still planned.
