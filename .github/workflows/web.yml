@@ -21,8 +21,6 @@ jobs:
         with:
           node-version: "20"
       - run: npm install
-      # Apply only semver-compatible fixes; never force breaking upgrades in CI.
-      # Vite is pinned to the patched 6.4.6 release in web/package.json.
-      - run: npm audit fix
+      # Fail on high/critical advisories; dependency upgrades are reviewed in package.json.
       - run: npm audit --audit-level=high
       - run: npm run build
