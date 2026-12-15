@@ -1,4 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from app.api import app
 
 def test_health():
@@ -71,7 +73,7 @@ def test_viewer_cannot_subscribe_to_global_event_stream(monkeypatch):
     from app.auth import create_access_token
     client = TestClient(app)
     token = create_access_token("viewer-2", ["read"])
-    with client.websocket_connect(f"/ws/events?token={token}") as websocket:
-        # A denied WebSocket is closed before accept; this branch should not be reached.
-        websocket.receive_json()
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws/events?token={token}") as websocket:
+            websocket.receive_json()
 
