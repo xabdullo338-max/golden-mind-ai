@@ -139,7 +139,7 @@ class DesktopLauncher:
         try:
             with urlopen(BASE_URL + "/health", timeout=1):
                 import webbrowser
-                webbrowser.open(BASE_URL + "/docs")
+                webbrowser.open(BASE_URL + "/terminal")
         except (URLError, TimeoutError, OSError):
             messagebox.showinfo("Server ishlamayapti", "Avval START tugmasini bosing.")
 
