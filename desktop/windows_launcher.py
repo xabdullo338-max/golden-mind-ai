@@ -3,8 +3,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import threading
-import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -83,11 +81,15 @@ class DesktopLauncher:
             self.status.set("Holat: server allaqachon ishlayapti")
             return
         env = os.environ.copy()
-        for key, value in load_local_env().items():
-            env.setdefault(key, value)
-        env.setdefault("TRADING_MODE", "PAPER")
-        env.setdefault("APP_ENV", "desktop")
-        env.setdefault("RUN_TRADING_WORKER", "false")
+        # The private .env file is the desktop source of configuration.
+        env.update(load_local_env())
+        # Enforce desktop safety invariants even if the parent shell has
+        # conflicting environment variables.
+        env["TRADING_MODE"] = "PAPER"
+        env["APP_ENV"] = "desktop"
+        env["RUN_TRADING_WORKER"] = "false"
+        env["LIVE_TRADING_ENABLED"] = "false"
+        env["LIVE_TRADING_AUTHORIZED"] = "false"
         env.setdefault("GMAI_JWT_SECRET", "")
         if not env.get("GMAI_JWT_SECRET"):
             messagebox.showerror(
