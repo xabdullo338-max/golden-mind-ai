@@ -30,6 +30,21 @@ def load_local_env() -> dict[str, str]:
     return values
 
 
+def build_runtime_environment(
+    parent_environment: dict[str, str],
+    local_settings: dict[str, str],
+) -> dict[str, str]:
+    """Build a child environment while enforcing desktop-only safety defaults."""
+    env = parent_environment.copy()
+    env.update(local_settings)
+    env["TRADING_MODE"] = "PAPER"
+    env["APP_ENV"] = "desktop"
+    env["RUN_TRADING_WORKER"] = "false"
+    env["LIVE_TRADING_ENABLED"] = "false"
+    env["LIVE_TRADING_AUTHORIZED"] = "false"
+    return env
+
+
 class DesktopLauncher:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -80,16 +95,7 @@ class DesktopLauncher:
         if self.process and self.process.poll() is None:
             self.status.set("Holat: server allaqachon ishlayapti")
             return
-        env = os.environ.copy()
-        # The private .env file is the desktop source of configuration.
-        env.update(load_local_env())
-        # Enforce desktop safety invariants even if the parent shell has
-        # conflicting environment variables.
-        env["TRADING_MODE"] = "PAPER"
-        env["APP_ENV"] = "desktop"
-        env["RUN_TRADING_WORKER"] = "false"
-        env["LIVE_TRADING_ENABLED"] = "false"
-        env["LIVE_TRADING_AUTHORIZED"] = "false"
+        env = build_runtime_environment(os.environ, load_local_env())
         env.setdefault("GMAI_JWT_SECRET", "")
         if not env.get("GMAI_JWT_SECRET"):
             messagebox.showerror(
