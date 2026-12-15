@@ -82,3 +82,9 @@ def test_invalid_tenant_id_is_rejected():
             requested_role="viewer",
             ttl_hours=24,
         )
+
+
+@pytest.mark.parametrize("code", [None, 123, "x" * 257])
+def test_invalid_invitation_code_types_and_lengths_are_rejected(code):
+    with pytest.raises(InvitationError):
+        hash_invitation_code(code)
