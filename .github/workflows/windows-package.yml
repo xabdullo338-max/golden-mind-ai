@@ -34,8 +34,8 @@ jobs:
         shell: pwsh
         run: |
           if (!(Test-Path "dist/GoldenMindAI/GoldenMindAI.exe")) { throw "Launcher executable missing" }
-          if (!(Test-Path "dist/GoldenMindAI/desktop/terminal.html")) { throw "Dashboard asset missing" }
-          if (!(Test-Path "dist/GoldenMindAI/desktop/.env.windows.example")) { throw "Environment template missing" }
+          if (!(Test-Path "dist/GoldenMindAI/_internal/desktop/terminal.html")) { throw "Dashboard asset missing" }
+          if (!(Test-Path "dist/GoldenMindAI/_internal/desktop/.env.windows.example")) { throw "Environment template missing" }
       - name: Package portable folder
         run: Compress-Archive -Path dist/GoldenMindAI -DestinationPath GoldenMindAI-Windows-x64.zip
       - uses: actions/upload-artifact@v4
