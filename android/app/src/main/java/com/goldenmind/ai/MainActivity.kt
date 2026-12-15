@@ -26,16 +26,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-private val Bg = Color(0xFF050812)
-private val Card = Color(0xFF0D1628)
-private val Card2 = Color(0xFF16233A)
-private val Txt = Color(0xFFF8FAFC)
-private val Muted = Color(0xFFA9B4C7)
-private val Green = Color(0xFF31D49B)
-private val Red = Color(0xFFFF6B78)
-private val Amber = Color(0xFFFFC62E)
-private val Blue = Color(0xFF6E8CFF)
-private val Purple = Color(0xFF8B6CFF)
+private val Bg = Color(0xFF090B0F)
+private val Card = Color(0xFF11151B)
+private val Card2 = Color(0xFF171D25)
+private val Txt = Color(0xFFF4F5F7)
+private val Muted = Color(0xFF9AA4B2)
+private val Green = Color(0xFF2FA879)
+private val Red = Color(0xFFE05B61)
+private val Amber = Color(0xFFD6AE55)
+private val Blue = Color(0xFFD6AE55)
+private val Purple = Color(0xFF5B9BE6)
 
 private val GmColors = darkColorScheme(
     background = Bg,
@@ -522,8 +522,8 @@ fun RobotScreen(padding: PaddingValues, api: GoldenMindApi) {
                     HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Card2)
                     SettingRow("Account state", if (status?.accountConfirmed == true) "RECONCILED" else "UNCONFIRMED")
                     SettingRow("Execution gate", if (status?.killSwitch == true) "KILL SWITCH" else "ARMED")
-                    SettingRow("Target trades / hour", "100 (target, not requirement)")
-                    SettingRow("Maximum trades / hour", "100")
+                    SettingRow("Trade frequency", "Signal-based; no quota")
+                    SettingRow("Order policy", "Only validated opportunities")
                     SettingRow("Cooldown", "0.5 sec")
                     SettingRow("Max spread", "0.08%")
                     SettingRow("Data freshness", "2.0 sec")
@@ -684,7 +684,7 @@ fun RiskScreen(padding: PaddingValues, api: GoldenMindApi) {
                 Column(Modifier.padding(20.dp)) {
                     Text("Configured limits", color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
-                    SettingRow("Daily loss limit", "3.00%")
+                    SettingRow("Daily loss limit", "1.50%")
                     SettingRow("Risk / trade", "0.25%")
                     SettingRow("Max positions", "3")
                     SettingRow("Kill switch", if (botStatus?.killSwitch == true) "ACTIVE" else "READY")
