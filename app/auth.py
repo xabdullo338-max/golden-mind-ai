@@ -66,6 +66,8 @@ def decode_access_token(token: str) -> dict:
     payload = jwt.decode(token, _secret(), algorithms=["HS256"])
     if not payload.get("sub"):
         raise InvalidTokenError("missing subject")
+    if payload.get("typ") == "tenant_access":
+        raise InvalidTokenError("tenant token cannot be decoded by legacy auth")
     return payload
 
 def require_scope(scope: str):
