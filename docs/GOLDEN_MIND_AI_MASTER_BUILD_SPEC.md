@@ -111,3 +111,10 @@ The Android branch is 58 commits ahead of `feat/multi-broker-account-orchestrati
 ## 11. Explicit non-claims
 
 A successful CI build is not proof of live exchange connectivity, profitable strategy performance, production-grade multi-tenancy, 24/7 hosting availability or readiness for real-money trading. These require separate evidence and operational setup.
+
+
+## 7. Consolidated product blueprint
+
+The complete 25-document specification and design kit are maintained in [docs/product-blueprint/README.md](product-blueprint/README.md). The decision record is [DECISION-REGISTER.md](product-blueprint/DECISION-REGISTER.md), and implementation sequencing is [IMPLEMENTATION-ROADMAP.md](product-blueprint/IMPLEMENTATION-ROADMAP.md). Editable design assets and tokens are in [docs/design/README.md](design/README.md).
+
+These documents define the target product and do not imply that every feature is implemented or deployed. Current integration gaps and release gates are recorded in the documents and roadmap. LIVE trading remains disabled.
