@@ -20,7 +20,7 @@ class BrokerAccountMetadata:
     label: str
     environment: str
     status: str
-    api_key_fingerprint: str
+    api_key_fingerprint: str | None
 
 
 class TenantBrokerAccountService:
@@ -92,6 +92,40 @@ class TenantBrokerAccountService:
                 """,
                 validated.tenant_id, clean_label, mode, key_ciphertext,
                 secret_ciphertext, fingerprint, actor_id,
+            )
+        return self._metadata(row)
+
+    async def create_paper_account(
+        self, *, context: TenantContext, actor_user_id: str, label: str,
+    ) -> BrokerAccountMetadata:
+        """Create a simulated account with no exchange credentials."""
+        validated = context.validated()
+        if validated.platform_admin or not validated.tenant_id:
+            raise BrokerAccountError("A tenant context is required")
+        actor_id = self._uuid(actor_user_id, "actor id")
+        clean_label = self._validate_label(label)
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO broker_accounts
+                    (tenant_id, broker, label, environment, status,
+                     api_key_ciphertext, api_secret_ciphertext,
+                     api_key_fingerprint, created_by)
+                VALUES ($1::uuid, 'BINANCE_SPOT', $2, 'PAPER', 'verified',
+                        NULL, NULL, NULL, $3::uuid)
+                RETURNING id, tenant_id, broker, label, environment, status,
+                          api_key_fingerprint
+                """,
+                validated.tenant_id, clean_label, actor_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO tenant_audit_events
+                    (tenant_id, actor_user_id, event_type, resource_type, resource_id, metadata)
+                VALUES ($1::uuid, $2::uuid, 'broker.paper_account_created',
+                        'broker_account', $3, '{}'::jsonb)
+                """,
+                validated.tenant_id, actor_id, str(row["id"]),
             )
         return self._metadata(row)
 
@@ -210,6 +244,15 @@ class TenantBrokerAccountService:
             )
             if row is None:
                 return False
+            # Disabling credentials must stop dependent bots and revoke leases atomically.
+            await conn.execute(
+                "UPDATE bot_instances SET state='stopped', updated_at=now() WHERE broker_account_id=$1::uuid",
+                account_uuid,
+            )
+            await conn.execute(
+                "DELETE FROM worker_leases WHERE bot_id IN (SELECT id FROM bot_instances WHERE broker_account_id=$1::uuid)",
+                account_uuid,
+            )
             await conn.execute(
                 """
                 INSERT INTO tenant_audit_events
@@ -253,6 +296,15 @@ class TenantBrokerAccountService:
             )
             if row is None:
                 raise BrokerAccountError("TESTNET account is unavailable")
+            # Rotation stops bots and invalidates leases until the new key is verified.
+            await conn.execute(
+                "UPDATE bot_instances SET state='stopped', updated_at=now() WHERE broker_account_id=$1::uuid",
+                account_uuid,
+            )
+            await conn.execute(
+                "DELETE FROM worker_leases WHERE bot_id IN (SELECT id FROM bot_instances WHERE broker_account_id=$1::uuid)",
+                account_uuid,
+            )
             await conn.execute(
                 """
                 INSERT INTO tenant_audit_events
@@ -279,7 +331,7 @@ class TenantBrokerAccountService:
                        environment, status
                 FROM broker_accounts
                 WHERE id=$1::uuid AND status='verified'
-                  AND environment IN ('PAPER','TESTNET')
+                  AND environment='TESTNET'
                 """,
                 account_uuid,
             )
