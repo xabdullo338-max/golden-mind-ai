@@ -48,6 +48,27 @@ async def list_broker_accounts(
     return {"accounts": rows}
 
 
+class PaperAccountCreate(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/paper", status_code=201)
+async def create_paper_broker_account(
+    payload: PaperAccountCreate,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("broker:manage")),
+):
+    try:
+        result = await _service(request).create_paper_account(
+            context=principal.database_context,
+            actor_user_id=principal.user_id,
+            label=payload.label,
+        )
+    except BrokerAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
 @router.post("", status_code=201)
 async def create_broker_account(
     payload: BrokerAccountCreate,
