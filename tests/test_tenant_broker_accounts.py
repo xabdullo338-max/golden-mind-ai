@@ -43,6 +43,20 @@ class FakeConnection:
                 return {"id": self.row["id"]}
             if "SET status='error'" in query and self.row["status"] == "pending":
                 self.row["status"] = "error"
+            if "SET status='disabled'" in query and self.row["status"] != "disabled":
+                self.row["status"] = "disabled"
+                return {"id": self.row["id"]}
+            if "api_key_ciphertext=$2" in query and self.row["status"] != "disabled":
+                self.row["api_key_ciphertext"] = args[1]
+                self.row["api_secret_ciphertext"] = args[2]
+                self.row["api_key_fingerprint"] = args[3]
+                self.row["status"] = "pending"
+                return {
+                    "id": self.row["id"], "tenant_id": TENANT,
+                    "broker": "BINANCE_SPOT", "label": self.row["label"],
+                    "environment": "TESTNET", "status": "pending",
+                    "api_key_fingerprint": args[3],
+                }
         return self.row
 
     async def execute(self, query, *args):
@@ -184,3 +198,62 @@ async def test_verified_account_cannot_be_loaded_as_pending(service):
         await api.get_pending_testnet_credential(
             context=TenantContext(TENANT), account_id=created.account_id,
         )
+
+
+@pytest.mark.asyncio
+async def test_credential_rotation_forces_reverification_and_replaces_ciphertext(service):
+    api, db = service
+    created = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Rotate me", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    await api.set_testnet_verified(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
+    rotated_key = "C" * 40
+    rotated_secret = "D" * 48
+    result = await api.rotate_testnet_credentials(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR, api_key=rotated_key, api_secret=rotated_secret,
+    )
+    assert result.status == "pending"
+    assert db.connection.row["api_key_ciphertext"] != rotated_key
+    assert db.connection.row["api_secret_ciphertext"] != rotated_secret
+    with pytest.raises(BrokerAccountError, match="unavailable"):
+        await api.get_runtime_credential(
+            context=TenantContext(TENANT), account_id=created.account_id,
+        )
+    pending = await api.get_pending_testnet_credential(
+        context=TenantContext(TENANT), account_id=created.account_id,
+    )
+    assert pending.api_key == rotated_key
+    assert pending.api_secret == rotated_secret
+
+
+@pytest.mark.asyncio
+async def test_disable_prevents_future_runtime_credential_access(service):
+    api, db = service
+    created = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Disable me", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    await api.set_testnet_verified(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
+    assert await api.disable(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
+    assert db.connection.row["status"] == "disabled"
+    with pytest.raises(BrokerAccountError, match="unavailable"):
+        await api.get_runtime_credential(
+            context=TenantContext(TENANT), account_id=created.account_id,
+        )
+    assert not await api.disable(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
