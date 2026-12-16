@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from uuid import UUID
+
+from .secret_vault import BrokerCredential, SecretVault, SecretVaultError
+from .tenant_db import TenantContext, TenantDatabase
+
+
+class BrokerAccountError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class BrokerAccountMetadata:
+    account_id: str
+    tenant_id: str
+    broker: str
+    label: str
+    environment: str
+    status: str
+    api_key_fingerprint: str
+
+
+class TenantBrokerAccountService:
+    """Tenant-scoped encrypted credential persistence.
+
+    All methods use TenantDatabase transactions (and therefore RLS). Raw
+    credentials are only returned by get_runtime_credential(), intended for
+    the server-side broker-worker boundary; never serialize that result.
+    """
+
+    def __init__(self, database: TenantDatabase, vault: SecretVault | None = None):
+        self.database = database
+        self.vault = vault or SecretVault()
+
+    @staticmethod
+    def _uuid(value: str, field: str) -> str:
+        try:
+            return str(UUID(value))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise BrokerAccountError(f"Invalid {field}") from exc
+
+    @staticmethod
+    def _validate_label(label: str) -> str:
+        value = label.strip() if isinstance(label, str) else ""
+        if not 1 <= len(value) <= 80:
+            raise BrokerAccountError("Account label must contain 1 to 80 characters")
+        return value
+
+    @staticmethod
+    def _validate_credentials(api_key: str, api_secret: str) -> None:
+        if not isinstance(api_key, str) or not isinstance(api_secret, str):
+            raise BrokerAccountError("Binance API credentials are required")
+        # Binance keys are alphanumeric; reject whitespace/control characters
+        # and unreasonable input before encrypting or persisting.
+        if not 16 <= len(api_key) <= 256 or not re.fullmatch(r"[A-Za-z0-9_-]+", api_key):
+            raise BrokerAccountError("Invalid Binance API key format")
+        if not 16 <= len(api_secret) <= 256 or not re.fullmatch(r"[A-Za-z0-9_-]+", api_secret):
+            raise BrokerAccountError("Invalid Binance API secret format")
+
+    async def create(
+        self, *, context: TenantContext, actor_user_id: str, label: str,
+        environment: str, api_key: str, api_secret: str,
+    ) -> BrokerAccountMetadata:
+        validated = context.validated()
+        if validated.platform_admin or not validated.tenant_id:
+            raise BrokerAccountError("A tenant context is required")
+        actor_id = self._uuid(actor_user_id, "actor id")
+        clean_label = self._validate_label(label)
+        mode = environment.upper() if isinstance(environment, str) else ""
+        # LIVE credential onboarding is deliberately unavailable in this phase.
+        if mode not in {"PAPER", "TESTNET"}:
+            raise BrokerAccountError("Only PAPER and TESTNET accounts are permitted")
+        self._validate_credentials(api_key, api_secret)
+        try:
+            key_ciphertext = self.vault.encrypt(api_key)
+            secret_ciphertext = self.vault.encrypt(api_secret)
+            fingerprint = self.vault.fingerprint(api_key)
+        except SecretVaultError:
+            raise
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO broker_accounts
+                    (tenant_id, broker, label, environment, api_key_ciphertext,
+                     api_secret_ciphertext, api_key_fingerprint, created_by)
+                VALUES ($1::uuid, 'BINANCE_SPOT', $2, $3, $4, $5, $6, $7::uuid)
+                RETURNING id, tenant_id, broker, label, environment, status,
+                          api_key_fingerprint
+                """,
+                validated.tenant_id, clean_label, mode, key_ciphertext,
+                secret_ciphertext, fingerprint, actor_id,
+            )
+        return self._metadata(row)
+
+    async def list_metadata(self, *, context: TenantContext) -> list[BrokerAccountMetadata]:
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        async with self.database.tenant_transaction(validated) as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, tenant_id, broker, label, environment, status,
+                       api_key_fingerprint
+                FROM broker_accounts ORDER BY created_at DESC
+                """
+            )
+        return [self._metadata(row) for row in rows]
+
+    async def get_runtime_credential(
+        self, *, context: TenantContext, account_id: str,
+    ) -> BrokerCredential:
+        """Worker-only secret retrieval; callers must never return/log this object."""
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, broker, api_key_ciphertext, api_secret_ciphertext,
+                       environment, status
+                FROM broker_accounts
+                WHERE id=$1::uuid AND status='verified'
+                  AND environment IN ('PAPER','TESTNET')
+                """,
+                account_uuid,
+            )
+        if row is None:
+            raise BrokerAccountError("Broker account is unavailable")
+        try:
+            api_key = self.vault.decrypt(row["api_key_ciphertext"])
+            api_secret = self.vault.decrypt(row["api_secret_ciphertext"])
+        except SecretVaultError as exc:
+            raise BrokerAccountError("Broker credentials could not be loaded") from exc
+        return BrokerCredential(
+            account_id=str(row["id"]), broker=row["broker"],
+            api_key=api_key, api_secret=api_secret,
+        )
+
+    @staticmethod
+    def _metadata(row) -> BrokerAccountMetadata:
+        return BrokerAccountMetadata(
+            account_id=str(row["id"]), tenant_id=str(row["tenant_id"]),
+            broker=row["broker"], label=row["label"],
+            environment=row["environment"], status=row["status"],
+            api_key_fingerprint=row["api_key_fingerprint"],
+        )
