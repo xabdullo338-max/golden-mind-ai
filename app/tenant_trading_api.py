@@ -58,6 +58,38 @@ async def create_strategy(
     return row
 
 
+@router.post("/strategies/{strategy_id}/enable")
+async def enable_strategy(
+    strategy_id: str,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("strategy:manage")),
+):
+    try:
+        row = await _service(request).set_strategy_enabled(
+            context=principal.database_context, strategy_id=strategy_id,
+            enabled=True, actor_user_id=principal.user_id,
+        )
+    except TenantTradingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return row
+
+
+@router.post("/strategies/{strategy_id}/disable")
+async def disable_strategy(
+    strategy_id: str,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("strategy:manage")),
+):
+    try:
+        row = await _service(request).set_strategy_enabled(
+            context=principal.database_context, strategy_id=strategy_id,
+            enabled=False, actor_user_id=principal.user_id,
+        )
+    except TenantTradingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return row
+
+
 @router.post("/bots/{bot_id}/start")
 async def start_bot(
     bot_id: str,
