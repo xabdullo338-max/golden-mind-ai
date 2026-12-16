@@ -109,6 +109,86 @@ class TenantBrokerAccountService:
             )
         return [self._metadata(row) for row in rows]
 
+
+    async def get_pending_testnet_credential(
+        self, *, context: TenantContext, account_id: str,
+    ) -> BrokerCredential:
+        """Load a pending TESTNET credential for a read-only verification call."""
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, broker, api_key_ciphertext, api_secret_ciphertext,
+                       environment, status
+                FROM broker_accounts
+                WHERE id=$1::uuid AND status IN ('pending','error')
+                  AND environment='TESTNET' AND broker='BINANCE_SPOT'
+                """,
+                account_uuid,
+            )
+        if row is None:
+            raise BrokerAccountError("Pending TESTNET account is unavailable")
+        try:
+            api_key = self.vault.decrypt(row["api_key_ciphertext"])
+            api_secret = self.vault.decrypt(row["api_secret_ciphertext"])
+        except SecretVaultError as exc:
+            raise BrokerAccountError("Broker credentials could not be loaded") from exc
+        return BrokerCredential(
+            account_id=str(row["id"]), broker=row["broker"],
+            api_key=api_key, api_secret=api_secret,
+        )
+
+    async def set_testnet_verified(
+        self, *, context: TenantContext, account_id: str, actor_user_id: str,
+    ) -> bool:
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        actor_id = self._uuid(actor_user_id, "actor id")
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE broker_accounts
+                SET status='verified', updated_at=now()
+                WHERE id=$1::uuid AND environment='TESTNET'
+                  AND broker='BINANCE_SPOT' AND status IN ('pending','error')
+                RETURNING id
+                """,
+                account_uuid,
+            )
+            if row is None:
+                return False
+            await conn.execute(
+                """
+                INSERT INTO tenant_audit_events
+                    (tenant_id, actor_user_id, event_type, resource_type, resource_id, metadata)
+                VALUES ($1::uuid, $2::uuid, 'broker.testnet_verified',
+                        'broker_account', $3, '{}'::jsonb)
+                """,
+                validated.tenant_id, actor_id, account_uuid,
+            )
+        return True
+
+    async def set_testnet_verification_error(
+        self, *, context: TenantContext, account_id: str,
+    ) -> None:
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        async with self.database.tenant_transaction(validated) as conn:
+            await conn.execute(
+                """
+                UPDATE broker_accounts SET status='error', updated_at=now()
+                WHERE id=$1::uuid AND environment='TESTNET' AND status='pending'
+                """,
+                account_uuid,
+            )
+
     async def get_runtime_credential(
         self, *, context: TenantContext, account_id: str,
     ) -> BrokerCredential:
