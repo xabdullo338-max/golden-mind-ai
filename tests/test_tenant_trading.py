@@ -15,6 +15,8 @@ class FakeConnection:
         }
         self.strategy = {"id": uuid4()}
         self.inserted_bot = None
+        self.bot = None
+        self.executed = []
 
     async def fetchrow(self, query, *args):
         sql = " ".join(query.split())
@@ -29,6 +31,16 @@ class FakeConnection:
             return self.account
         if "FROM strategy_configs WHERE id=" in sql:
             return self.strategy if str(self.strategy["id"]) == args[0] else None
+        if sql.startswith("UPDATE bot_instances b"):
+            if not self.bot or self.bot["state"] != "stopped":
+                return None
+            self.bot["state"] = "starting"
+            return self.bot
+        if sql.startswith("UPDATE bot_instances"):
+            if not self.bot or self.bot["state"] == "stopped":
+                return None
+            self.bot["state"] = "stopped"
+            return self.bot
         if sql.startswith("INSERT INTO bot_instances"):
             self.inserted_bot = {
                 "id": uuid4(), "tenant_id": TENANT,
@@ -36,11 +48,16 @@ class FakeConnection:
                 "strategy_config_id": self.strategy["id"] if args[2] else None,
                 "mode": args[3], "state": "stopped",
             }
+            self.bot = self.inserted_bot
             return self.inserted_bot
         return None
 
     async def fetch(self, query, *args):
         return []
+
+    async def execute(self, query, *args):
+        self.executed.append(" ".join(query.split()))
+        return "INSERT 0 1"
 
 
 class FakeDatabase:
@@ -112,3 +129,20 @@ async def test_platform_admin_context_cannot_access_tenant_trading(service):
     with pytest.raises(TenantTradingError, match="Tenant context"):
         await api.list_bots(context=TenantContext(None, platform_admin=True))
     assert db.contexts == []
+
+@pytest.mark.asyncio
+async def test_bot_start_and_stop_use_transactional_outbox_and_revoke_lease(service):
+    api, db = service
+    bot = await api.create_bot(
+        context=TenantContext(TENANT),
+        broker_account_id=str(db.connection.account["id"]),
+        strategy_id=str(db.connection.strategy["id"]),
+        mode="TESTNET",
+    )
+    started = await api.start_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
+    assert started.state == "starting"
+    assert any("bot.start_requested" in q for q in db.connection.executed)
+    stopped = await api.stop_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
+    assert stopped.state == "stopped"
+    assert any("DELETE FROM worker_leases" in q for q in db.connection.executed)
+    assert any("bot.stop_requested" in q for q in db.connection.executed)
