@@ -13,6 +13,7 @@ LOCK_ID = 734921806
 TENANT_TABLES = (
     "tenant_memberships", "invitations", "broker_accounts",
     "strategy_configs", "bot_instances", "tenant_audit_events",
+    "order_intents", "orders", "fills", "worker_leases", "outbox_events",
 )
 
 
@@ -62,7 +63,7 @@ async def apply_migrations(database_url: str, app_role: str) -> list[str]:
                           EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
                           EXECUTE format('GRANT SELECT ON users, tenants TO %I', r);
                           EXECUTE format(
-                            'GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships, invitations, broker_accounts, strategy_configs, bot_instances, tenant_audit_events TO %I',
+                            'GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships, invitations, broker_accounts, strategy_configs, bot_instances, tenant_audit_events, order_intents, orders, fills, worker_leases, outbox_events TO %I',
                             r
                           );
                           EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', r);
