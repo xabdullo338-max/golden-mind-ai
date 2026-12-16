@@ -26,7 +26,7 @@ class StrategyCreate(BaseModel):
 
 class BotCreate(BaseModel):
     broker_account_id: str = Field(min_length=36, max_length=36)
-    strategy_id: str | None = Field(default=None, min_length=36, max_length=36)
+    strategy_id: str = Field(min_length=36, max_length=36)
     mode: str = Field(pattern="^(PAPER|TESTNET)$")
 
 
