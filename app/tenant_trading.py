@@ -96,6 +96,61 @@ class TenantTradingService:
             enabled=row["enabled"],
         ) for row in rows]
 
+    async def set_strategy_enabled(
+        self, *, context: TenantContext, strategy_id: str, enabled: bool,
+        actor_user_id: str,
+    ) -> StrategyMetadata:
+        tenant = self._tenant(context)
+        strategy = self._uuid(strategy_id, "strategy id")
+        actor = self._uuid(actor_user_id, "actor id")
+        if not isinstance(enabled, bool):
+            raise TenantTradingError("Strategy enabled must be a boolean")
+        async with self.database.tenant_transaction(tenant) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE strategy_configs
+                SET enabled=$2, updated_at=now()
+                WHERE id=$1::uuid
+                RETURNING id, tenant_id, name, strategy_key, enabled
+                """,
+                strategy, enabled,
+            )
+            if row is None:
+                raise TenantTradingError("Strategy not found")
+            if not enabled:
+                await conn.execute(
+                    """
+                    UPDATE bot_instances SET state='stopped', updated_at=now()
+                    WHERE strategy_config_id=$1::uuid
+                    """,
+                    strategy,
+                )
+                await conn.execute(
+                    """
+                    DELETE FROM worker_leases
+                    WHERE bot_id IN (
+                      SELECT id FROM bot_instances WHERE strategy_config_id=$1::uuid
+                    )
+                    """,
+                    strategy,
+                )
+            await conn.execute(
+                """
+                INSERT INTO tenant_audit_events
+                    (tenant_id, actor_user_id, event_type, resource_type, resource_id, metadata)
+                VALUES ($1::uuid, $2::uuid, $3, 'strategy', $4,
+                        jsonb_build_object('enabled',$5))
+                """,
+                tenant.tenant_id, actor,
+                "strategy.enabled" if enabled else "strategy.disabled",
+                strategy, enabled,
+            )
+        return StrategyMetadata(
+            strategy_id=str(row["id"]), tenant_id=str(row["tenant_id"]),
+            name=row["name"], strategy_key=row["strategy_key"],
+            enabled=row["enabled"],
+        )
+
     async def create_bot(
         self, *, context: TenantContext, broker_account_id: str,
         strategy_id: str | None, mode: str,
