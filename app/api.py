@@ -153,6 +153,7 @@ async def lifespan(_app: FastAPI):
     
         yield
     finally:
+        try:
             if strategy_runner is not None:
                 strategy_runner.enabled = False
             if strategy_task is not None:
@@ -169,6 +170,7 @@ async def lifespan(_app: FastAPI):
                     pass
             if runtime is not None:
                 await stop_binance_runtime(runtime)
+        finally:
             if tenant_database is not None:
                 await tenant_database.close()
             app.state.tenant_database = None
