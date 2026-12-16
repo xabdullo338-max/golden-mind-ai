@@ -157,7 +157,9 @@ class TenantTradingService:
     ) -> BotMetadata:
         tenant = self._tenant(context)
         account = self._uuid(broker_account_id, "broker account id")
-        strategy = self._uuid(strategy_id, "strategy id") if strategy_id else None
+        if not strategy_id:
+            raise TenantTradingError("A strategy is required for every bot")
+        strategy = self._uuid(strategy_id, "strategy id")
         runtime_mode = mode.upper() if isinstance(mode, str) else ""
         if runtime_mode not in {"PAPER", "TESTNET"}:
             raise TenantTradingError("Only PAPER and TESTNET bot modes are permitted")
@@ -209,6 +211,7 @@ class TenantTradingService:
                     SELECT 1 FROM broker_accounts a
                     WHERE a.tenant_id=b.tenant_id AND a.id=b.broker_account_id
                       AND a.status='verified' AND a.environment=b.mode
+                      AND a.broker='BINANCE_SPOT'
                   )
                   AND EXISTS (
                     SELECT 1 FROM strategy_configs s
