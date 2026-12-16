@@ -14,11 +14,12 @@ class ConnectedDatabase:
 
 
 def test_tenant_login_endpoint_fails_closed_without_database():
-    with TestClient(app) as client:
-        app.state.tenant_database = None
-        response = client.post("/tenant/token", json={
-            "username": "trader", "password": "secret", "tenant_id": TENANT
-        })
+    app.state.tenant_database = None
+    client = TestClient(app)  # Do not start the trading runtime in an HTTP auth unit test.
+    response = client.post("/tenant/token", json={
+        "username": "trader", "password": "secret", "tenant_id": TENANT
+    })
+    client.close()
     assert response.status_code == 503
 
 
@@ -34,11 +35,12 @@ def test_tenant_login_endpoint_returns_only_verified_identity(monkeypatch):
         return SimpleNamespace(access_token="signed-tenant-token", token_type="bearer", principal=principal)
 
     monkeypatch.setattr(api, "authenticate_tenant_member", fake_authenticate)
-    with TestClient(app) as client:
-        app.state.tenant_database = ConnectedDatabase()
-        response = client.post("/tenant/token", json={
-            "username": "trader", "password": "secret", "tenant_id": TENANT
-        })
+    app.state.tenant_database = ConnectedDatabase()
+    client = TestClient(app)  # Lifespan/runtime startup is covered separately.
+    response = client.post("/tenant/token", json={
+        "username": "trader", "password": "secret", "tenant_id": TENANT
+    })
+    client.close()
 
     assert response.status_code == 200
     payload = response.json()
@@ -57,11 +59,12 @@ def test_tenant_login_endpoint_hides_credential_failure_details(monkeypatch):
         raise TenantAuthenticationFailed("internal detail")
 
     monkeypatch.setattr(api, "authenticate_tenant_member", reject)
-    with TestClient(app) as client:
-        app.state.tenant_database = ConnectedDatabase()
-        response = client.post("/tenant/token", json={
-            "username": "trader", "password": "wrong", "tenant_id": TENANT
-        })
+    app.state.tenant_database = ConnectedDatabase()
+    client = TestClient(app)  # Avoid booting a broker runtime for this isolated route test.
+    response = client.post("/tenant/token", json={
+        "username": "trader", "password": "wrong", "tenant_id": TENANT
+    })
+    client.close()
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid username or password"
