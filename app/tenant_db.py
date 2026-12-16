@@ -81,14 +81,19 @@ class TenantDatabase:
         validated = context.validated()
         if self._pool is None:
             raise TenantDatabaseUnavailable("PostgreSQL tenant database is not connected")
-        async with self._pool.acquire() as connection:
-            async with connection.transaction():
-                await connection.execute(
-                    "SELECT set_config('app.tenant_id', $1, true)",
-                    validated.tenant_id or "",
-                )
-                await connection.execute(
-                    "SELECT set_config('app.platform_admin', $1, true)",
-                    "true" if validated.platform_admin else "false",
-                )
-                yield connection
+        try:
+            async with self._pool.acquire() as connection:
+                async with connection.transaction():
+                    await connection.execute(
+                        "SELECT set_config('app.tenant_id', $1, true)",
+                        validated.tenant_id or "",
+                    )
+                    await connection.execute(
+                        "SELECT set_config('app.platform_admin', $1, true)",
+                        "true" if validated.platform_admin else "false",
+                    )
+                    yield connection
+        except (asyncpg.PostgresConnectionError, OSError, TimeoutError) as exc:
+            raise TenantDatabaseUnavailable(
+                "PostgreSQL tenant database connection was lost"
+            ) from exc
