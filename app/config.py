@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: str = "development"
+    # Optional until PostgreSQL is provisioned; when set, startup fails closed if unreachable.
+    database_url: str = ""
     trading_mode: str = "PAPER"
     # Explicit server-side feature flag. LIVE stays OFF unless deliberately enabled.
     live_trading_enabled: bool = False
