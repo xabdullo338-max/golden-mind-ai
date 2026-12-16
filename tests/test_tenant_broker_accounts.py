@@ -22,6 +22,14 @@ class FakeConnection:
 
     async def fetchrow(self, query, *args):
         self.fetch_calls += 1
+        if query.lstrip().startswith("INSERT") and "'PAPER'" in query:
+            self.row = {
+                "id": uuid4(), "tenant_id": TENANT, "broker": "BINANCE_SPOT",
+                "label": args[1], "environment": "PAPER",
+                "status": "verified", "api_key_fingerprint": None,
+                "api_key_ciphertext": None, "api_secret_ciphertext": None,
+            }
+            return self.row
         if query.lstrip().startswith("INSERT"):
             self.row = {
                 "id": uuid4(), "tenant_id": TENANT, "broker": "BINANCE_SPOT",
@@ -259,3 +267,29 @@ async def test_disable_prevents_future_runtime_credential_access(service):
         context=TenantContext(TENANT), account_id=created.account_id,
         actor_user_id=ACTOR,
     )
+
+@pytest.mark.asyncio
+async def test_paper_account_is_created_without_exchange_credentials(service):
+    api, db = service
+    result = await api.create_paper_account(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Paper simulator",
+    )
+    assert result.environment == "PAPER"
+    assert result.status == "verified"
+    assert result.api_key_fingerprint is None
+    assert db.connection.row["api_key_ciphertext"] is None
+    assert db.connection.row["api_secret_ciphertext"] is None
+
+
+@pytest.mark.asyncio
+async def test_paper_account_never_returns_exchange_runtime_credentials(service):
+    api, db = service
+    created = await api.create_paper_account(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Paper simulator",
+    )
+    with pytest.raises(BrokerAccountError, match="unavailable"):
+        await api.get_runtime_credential(
+            context=TenantContext(TENANT), account_id=created.account_id,
+        )
