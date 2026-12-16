@@ -8,7 +8,8 @@
 ## Phase 1 — Secure platform foundation
 - [x] Wire optional PostgreSQL connection pooling into FastAPI lifespan; configured DB startup fails closed when connection fails.
 - [x] Add `/tenant/token` JSON login endpoint backed by active PostgreSQL membership checks; return 503 when PostgreSQL is not configured.
-- [ ] Add per-request tenant principal dependency that revalidates membership and establishes tenant RLS transaction context before protected tenant routes.
+- [x] Add per-request tenant principal dependency that revalidates active membership/role and holds a transaction-local RLS context for the request lifetime.
+- [ ] Wire this dependency into tenant-owned API routes only after tenant repositories and ownership tests exist; keep legacy global routes separate.
 - Add migration runner and apply schema in staging with non-owner app role.
 - Implement tenant login, invite redemption and platform-admin authentication separately.
 - Add request dependencies that revalidate active membership and establish TenantContext.
