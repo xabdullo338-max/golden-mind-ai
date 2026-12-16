@@ -42,3 +42,10 @@ No tenant registration/login HTTP routes or tenant-owned trading endpoints are e
 Do not apply automatically. Review against the deployed PostgreSQL version and migration tooling first. The application role must not be a superuser, table owner, or have `BYPASSRLS`. Set tenant context within each transaction and clear it automatically at transaction end.
 
 LIVE mode remains disabled. Only PAPER/TESTNET should be used during implementation and verification.
+
+## HTTP login integration update (2026-12-16)
+
+- `DATABASE_URL` is now an optional FastAPI setting. When configured, the app opens the async PostgreSQL pool during lifespan startup and closes it during normal shutdown. A configured but unreachable database causes startup to fail rather than silently falling back to legacy authentication.
+- `POST /tenant/token` accepts JSON `{username, password, tenant_id}` and delegates to the PostgreSQL membership authentication service. It returns a tenant-bound token and minimal identity/scopes; it never returns password hashes or broker secrets. When the database is absent/unavailable it returns HTTP 503; invalid credentials/membership return a generic HTTP 401.
+- HTTP boundary tests cover missing database, successful token response shape, and generic credential failure. These tests use a fake database/authenticator and do not replace PostgreSQL integration/RLS tests.
+- Tenant access tokens are still not accepted by legacy global trading routes. No tenant-owned trading routes have been enabled. The next gate is per-request membership revalidation + RLS context dependency, followed by real PostgreSQL tests using a non-owner, non-superuser role.
