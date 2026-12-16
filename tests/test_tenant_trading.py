@@ -227,3 +227,114 @@ async def test_bot_requires_strategy_before_creation(service):
             strategy_id=None,
             mode="TESTNET",
         )
+
+
+class FakeOrderConnection:
+    def __init__(self):
+        self.eligible = True
+        self.orders = {}
+        self.events = []
+
+    async def fetchrow(self, query, *args):
+        sql = " ".join(query.split())
+        if "FROM bot_instances b" in sql:
+            return {"id": args[0], "mode": "PAPER"} if self.eligible else None
+        if sql.startswith("INSERT INTO order_intents"):
+            key = (args[1], args[2])
+            if key in self.orders:
+                return None
+            row = {
+                "id": uuid4(), "tenant_id": args[0], "bot_id": args[1],
+                "client_order_id": args[3], "symbol": args[4], "side": args[5],
+                "order_type": args[6], "quantity": args[7],
+                "limit_price": args[8], "status": "queued",
+            }
+            self.orders[key] = row
+            return row
+        if sql.startswith("SELECT id, tenant_id, bot_id, client_order_id"):
+            return self.orders.get((args[0], args[1]))
+        return None
+
+    async def execute(self, query, *args):
+        self.events.append(" ".join(query.split()))
+        return "INSERT 0 1"
+
+
+class FakeOrderDatabase:
+    def __init__(self):
+        self.connection = FakeOrderConnection()
+
+    from contextlib import asynccontextmanager
+    @asynccontextmanager
+    async def tenant_transaction(self, context):
+        yield self.connection
+
+
+@pytest.mark.asyncio
+async def test_paper_order_intent_is_queued_and_emits_outbox_event():
+    db = FakeOrderDatabase()
+    api = TenantTradingService(db)
+    result = await api.create_paper_order_intent(
+        context=TenantContext(TENANT), bot_id=str(uuid4()),
+        idempotency_key="intent-key-0001", client_order_id="paper-0001",
+        symbol="BTCUSDT", side="BUY", order_type="LIMIT",
+        quantity="0.001", limit_price="65000.50",
+    )
+    assert result.status == "queued"
+    assert result.replayed is False
+    assert result.limit_price == "65000.50"
+    assert any("paper.order_intent_queued" in event for event in db.connection.events)
+
+
+@pytest.mark.asyncio
+async def test_paper_order_intent_idempotency_replays_same_request():
+    db = FakeOrderDatabase()
+    api = TenantTradingService(db)
+    kwargs = dict(
+        context=TenantContext(TENANT), bot_id=str(uuid4()),
+        idempotency_key="intent-key-0002", client_order_id="paper-0002",
+        symbol="ETHUSDT", side="BUY", order_type="MARKET",
+        quantity="0.02",
+    )
+    first = await api.create_paper_order_intent(**kwargs)
+    second = await api.create_paper_order_intent(**kwargs)
+    assert first.intent_id == second.intent_id
+    assert first.replayed is False
+    assert second.replayed is True
+    assert len(db.connection.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_paper_order_intent_rejects_idempotency_key_payload_reuse():
+    db = FakeOrderDatabase()
+    api = TenantTradingService(db)
+    base = dict(
+        context=TenantContext(TENANT), bot_id=str(uuid4()),
+        idempotency_key="intent-key-0003", client_order_id="paper-0003",
+        symbol="BTCUSDT", side="BUY", order_type="MARKET",
+        quantity="0.001",
+    )
+    await api.create_paper_order_intent(**base)
+    with pytest.raises(TenantTradingError, match="different order"):
+        await api.create_paper_order_intent(**{**base, "quantity": "0.002"})
+
+
+@pytest.mark.asyncio
+async def test_paper_order_intent_rejects_ineligible_bot_and_invalid_order_fields():
+    db = FakeOrderDatabase()
+    api = TenantTradingService(db)
+    db.connection.eligible = False
+    with pytest.raises(TenantTradingError, match="not eligible"):
+        await api.create_paper_order_intent(
+            context=TenantContext(TENANT), bot_id=str(uuid4()),
+            idempotency_key="intent-key-0004", client_order_id="paper-0004",
+            symbol="BTCUSDT", side="BUY", order_type="MARKET",
+            quantity="0.001",
+        )
+    with pytest.raises(TenantTradingError, match="positive finite limit price"):
+        await api.create_paper_order_intent(
+            context=TenantContext(TENANT), bot_id=str(uuid4()),
+            idempotency_key="intent-key-0005", client_order_id="paper-0005",
+            symbol="BTCUSDT", side="BUY", order_type="LIMIT",
+            quantity="0.001", limit_price="0",
+        )
