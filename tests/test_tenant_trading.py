@@ -33,7 +33,14 @@ class FakeConnection:
                 "enabled": args[1],
             }
         if sql.startswith("UPDATE bot_instances b"):
-            if not self.bot or self.bot["state"] != "stopped":
+            if (
+                not self.bot
+                or self.bot["state"] != "stopped"
+                or not self.strategy.get("enabled", False)
+                or self.account["status"] != "verified"
+                or self.account["environment"] != self.bot["mode"]
+                or self.bot["mode"] not in {"PAPER", "TESTNET"}
+            ):
                 return None
             self.bot["state"] = "starting"
             return self.bot
@@ -175,3 +182,36 @@ async def test_disabling_strategy_stops_dependent_bots_and_revokes_leases(servic
     assert result.enabled is False
     assert any("UPDATE bot_instances SET state='stopped'" in q for q in db.connection.executed)
     assert any("DELETE FROM worker_leases" in q for q in db.connection.executed)
+
+
+@pytest.mark.asyncio
+async def test_bot_cannot_start_until_strategy_is_enabled(service):
+    api, db = service
+    bot = await api.create_bot(
+        context=TenantContext(TENANT),
+        broker_account_id=str(db.connection.account["id"]),
+        strategy_id=str(db.connection.strategy["id"]),
+        mode="TESTNET",
+    )
+    with pytest.raises(TenantTradingError, match="Bot cannot start"):
+        await api.start_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
+    assert db.connection.bot["state"] == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_bot_start_rejects_account_environment_mismatch(service):
+    api, db = service
+    bot = await api.create_bot(
+        context=TenantContext(TENANT),
+        broker_account_id=str(db.connection.account["id"]),
+        strategy_id=str(db.connection.strategy["id"]),
+        mode="TESTNET",
+    )
+    await api.set_strategy_enabled(
+        context=TenantContext(TENANT), strategy_id=str(db.connection.strategy["id"]),
+        enabled=True, actor_user_id=ACTOR,
+    )
+    db.connection.account["environment"] = "PAPER"
+    with pytest.raises(TenantTradingError, match="Bot cannot start"):
+        await api.start_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
+    assert db.connection.bot["state"] == "stopped"
