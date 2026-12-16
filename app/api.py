@@ -30,6 +30,7 @@ from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
 from .tenant_db import TenantDatabase, TenantDatabaseUnavailable
 from .tenant_login import TenantAuthenticationFailed, authenticate_tenant_member
+from .tenant_broker_accounts_api import router as tenant_broker_accounts_router
 
 settings = Settings()
 accounts = AccountManager()
@@ -178,6 +179,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Golden Mind AI", version="1.0.0", lifespan=lifespan)
+app.include_router(tenant_broker_accounts_router)
 
 
 class TenantTokenRequest(BaseModel):
