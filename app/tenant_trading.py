@@ -157,12 +157,12 @@ class TenantTradingService:
     ) -> BotMetadata:
         tenant = self._tenant(context)
         account = self._uuid(broker_account_id, "broker account id")
-        if not strategy_id:
-            raise TenantTradingError("A strategy is required for every bot")
-        strategy = self._uuid(strategy_id, "strategy id")
         runtime_mode = mode.upper() if isinstance(mode, str) else ""
         if runtime_mode not in {"PAPER", "TESTNET"}:
             raise TenantTradingError("Only PAPER and TESTNET bot modes are permitted")
+        if not strategy_id:
+            raise TenantTradingError("A strategy is required for every bot")
+        strategy = self._uuid(strategy_id, "strategy id")
         async with self.database.tenant_transaction(tenant) as conn:
             account_row = await conn.fetchrow(
                 """
