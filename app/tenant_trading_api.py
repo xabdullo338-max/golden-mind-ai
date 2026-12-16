@@ -30,6 +30,16 @@ class BotCreate(BaseModel):
     mode: str = Field(pattern="^(PAPER|TESTNET)$")
 
 
+class OrderIntentCreate(BaseModel):
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    client_order_id: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=5, max_length=20)
+    side: str = Field(pattern="^(BUY|SELL)$")
+    order_type: str = Field(pattern="^(MARKET|LIMIT)$")
+    quantity: str = Field(min_length=1, max_length=40)
+    limit_price: str | None = Field(default=None, min_length=1, max_length=40)
+
+
 @router.get("/strategies")
 async def list_strategies(
     request: Request,
@@ -147,4 +157,28 @@ async def create_bot(
         )
     except TenantTradingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return row
+
+
+@router.post("/bots/{bot_id}/order-intents", status_code=201)
+async def create_paper_order_intent(
+    bot_id: str,
+    payload: OrderIntentCreate,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("trade")),
+):
+    try:
+        row = await _service(request).create_paper_order_intent(
+            context=principal.database_context,
+            bot_id=bot_id,
+            idempotency_key=payload.idempotency_key,
+            client_order_id=payload.client_order_id,
+            symbol=payload.symbol,
+            side=payload.side,
+            order_type=payload.order_type,
+            quantity=payload.quantity,
+            limit_price=payload.limit_price,
+        )
+    except TenantTradingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return row
