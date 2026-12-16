@@ -140,6 +140,83 @@ class TenantTradingService:
             mode=row["mode"], state=row["state"],
         )
 
+    async def start_bot(self, *, context: TenantContext, bot_id: str) -> BotMetadata:
+        tenant = self._tenant(context)
+        bot = self._uuid(bot_id, "bot id")
+        async with self.database.tenant_transaction(tenant) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE bot_instances b
+                SET state='starting', updated_at=now()
+                WHERE b.id=$1::uuid AND b.state='stopped'
+                  AND b.mode IN ('PAPER','TESTNET')
+                  AND EXISTS (
+                    SELECT 1 FROM broker_accounts a
+                    WHERE a.tenant_id=b.tenant_id AND a.id=b.broker_account_id
+                      AND a.status='verified' AND a.environment=b.mode
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM strategy_configs s
+                    WHERE s.tenant_id=b.tenant_id AND s.id=b.strategy_config_id
+                      AND s.enabled=TRUE
+                  )
+                RETURNING b.id, b.tenant_id, b.broker_account_id,
+                          b.strategy_config_id, b.mode, b.state
+                """,
+                bot,
+            )
+            if row is None:
+                raise TenantTradingError(
+                    "Bot cannot start: it must be stopped with a verified account and enabled strategy"
+                )
+            await conn.execute(
+                """
+                INSERT INTO outbox_events
+                    (tenant_id, aggregate_type, aggregate_id, event_type, payload)
+                VALUES ($1::uuid, 'bot', $2, 'bot.start_requested',
+                        jsonb_build_object('mode',$3))
+                """,
+                tenant.tenant_id, bot, row["mode"],
+            )
+        return BotMetadata(
+            bot_id=str(row["id"]), tenant_id=str(row["tenant_id"]),
+            broker_account_id=str(row["broker_account_id"]),
+            strategy_id=str(row["strategy_config_id"]) if row["strategy_config_id"] else None,
+            mode=row["mode"], state=row["state"],
+        )
+
+    async def stop_bot(self, *, context: TenantContext, bot_id: str) -> BotMetadata:
+        tenant = self._tenant(context)
+        bot = self._uuid(bot_id, "bot id")
+        async with self.database.tenant_transaction(tenant) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE bot_instances
+                SET state='stopped', updated_at=now()
+                WHERE id=$1::uuid AND state <> 'stopped'
+                RETURNING id, tenant_id, broker_account_id,
+                          strategy_config_id, mode, state
+                """,
+                bot,
+            )
+            if row is None:
+                raise TenantTradingError("Bot not found or already stopped")
+            await conn.execute("DELETE FROM worker_leases WHERE bot_id=$1::uuid", bot)
+            await conn.execute(
+                """
+                INSERT INTO outbox_events
+                    (tenant_id, aggregate_type, aggregate_id, event_type, payload)
+                VALUES ($1::uuid, 'bot', $2, 'bot.stop_requested', '{}'::jsonb)
+                """,
+                tenant.tenant_id, bot,
+            )
+        return BotMetadata(
+            bot_id=str(row["id"]), tenant_id=str(row["tenant_id"]),
+            broker_account_id=str(row["broker_account_id"]),
+            strategy_id=str(row["strategy_config_id"]) if row["strategy_config_id"] else None,
+            mode=row["mode"], state=row["state"],
+        )
+
     async def list_bots(self, *, context: TenantContext) -> list[BotMetadata]:
         tenant = self._tenant(context)
         async with self.database.tenant_transaction(tenant) as conn:
