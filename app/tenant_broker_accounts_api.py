@@ -24,6 +24,11 @@ class BrokerAccountCreate(BaseModel):
     api_secret: str = Field(min_length=16, max_length=256)
 
 
+class BrokerCredentialRotate(BaseModel):
+    api_key: str = Field(min_length=16, max_length=256)
+    api_secret: str = Field(min_length=16, max_length=256)
+
+
 def _service(request: Request) -> TenantBrokerAccountService:
     database: TenantDatabase | None = getattr(request.app.state, "tenant_database", None)
     if database is None or not database.is_connected:
@@ -62,6 +67,45 @@ async def create_broker_account(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result
 
+
+
+@router.post("/{account_id}/rotate-credentials")
+async def rotate_testnet_credentials(
+    account_id: str,
+    payload: BrokerCredentialRotate,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("broker:manage")),
+):
+    try:
+        result = await _service(request).rotate_testnet_credentials(
+            context=principal.database_context,
+            account_id=account_id,
+            actor_user_id=principal.user_id,
+            api_key=payload.api_key,
+            api_secret=payload.api_secret,
+        )
+    except BrokerAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+@router.post("/{account_id}/disable")
+async def disable_broker_account(
+    account_id: str,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("broker:manage")),
+):
+    try:
+        disabled = await _service(request).disable(
+            context=principal.database_context,
+            account_id=account_id,
+            actor_user_id=principal.user_id,
+        )
+    except BrokerAccountError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not disabled:
+        raise HTTPException(status_code=404, detail="Broker account not found or already disabled")
+    return {"account_id": account_id, "status": "disabled"}
 
 @router.post("/{account_id}/verify")
 async def verify_testnet_account(
