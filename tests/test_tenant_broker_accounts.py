@@ -43,7 +43,9 @@ class FakeConnection:
                 return {"id": self.row["id"]}
             if "SET status='error'" in query and self.row["status"] == "pending":
                 self.row["status"] = "error"
-            if "SET status='disabled'" in query and self.row["status"] != "disabled":
+            if "SET status='disabled'" in query:
+                if self.row["status"] == "disabled":
+                    return None
                 self.row["status"] = "disabled"
                 return {"id": self.row["id"]}
             if "api_key_ciphertext=$2" in query and self.row["status"] != "disabled":
