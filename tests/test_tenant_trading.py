@@ -31,6 +31,13 @@ class FakeConnection:
             return self.account
         if "FROM strategy_configs WHERE id=" in sql:
             return self.strategy if str(self.strategy["id"]) == args[0] else None
+        if sql.startswith("UPDATE strategy_configs"):
+            self.strategy["enabled"] = args[1]
+            return {
+                "id": self.strategy["id"], "tenant_id": TENANT,
+                "name": "Hybrid", "strategy_key": "hybrid.scalp",
+                "enabled": args[1],
+            }
         if sql.startswith("UPDATE bot_instances b"):
             if not self.bot or self.bot["state"] != "stopped":
                 return None
@@ -139,6 +146,10 @@ async def test_bot_start_and_stop_use_transactional_outbox_and_revoke_lease(serv
         strategy_id=str(db.connection.strategy["id"]),
         mode="TESTNET",
     )
+    await api.set_strategy_enabled(
+        context=TenantContext(TENANT), strategy_id=str(db.connection.strategy["id"]),
+        enabled=True, actor_user_id=ACTOR,
+    )
     started = await api.start_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
     assert started.state == "starting"
     assert any("bot.start_requested" in q for q in db.connection.executed)
@@ -146,3 +157,21 @@ async def test_bot_start_and_stop_use_transactional_outbox_and_revoke_lease(serv
     assert stopped.state == "stopped"
     assert any("DELETE FROM worker_leases" in q for q in db.connection.executed)
     assert any("bot.stop_requested" in q for q in db.connection.executed)
+
+@pytest.mark.asyncio
+async def test_disabling_strategy_stops_dependent_bots_and_revokes_leases(service):
+    api, db = service
+    await api.create_bot(
+        context=TenantContext(TENANT),
+        broker_account_id=str(db.connection.account["id"]),
+        strategy_id=str(db.connection.strategy["id"]),
+        mode="TESTNET",
+    )
+    result = await api.set_strategy_enabled(
+        context=TenantContext(TENANT),
+        strategy_id=str(db.connection.strategy["id"]),
+        enabled=False, actor_user_id=ACTOR,
+    )
+    assert result.enabled is False
+    assert any("UPDATE bot_instances SET state='stopped'" in q for q in db.connection.executed)
+    assert any("DELETE FROM worker_leases" in q for q in db.connection.executed)
