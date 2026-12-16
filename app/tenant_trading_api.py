@@ -58,6 +58,36 @@ async def create_strategy(
     return row
 
 
+@router.post("/bots/{bot_id}/start")
+async def start_bot(
+    bot_id: str,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("bot:manage")),
+):
+    try:
+        row = await _service(request).start_bot(
+            context=principal.database_context, bot_id=bot_id,
+        )
+    except TenantTradingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return row
+
+
+@router.post("/bots/{bot_id}/stop")
+async def stop_bot(
+    bot_id: str,
+    request: Request,
+    principal: TenantPrincipal = Depends(require_tenant_scope("bot:manage")),
+):
+    try:
+        row = await _service(request).stop_bot(
+            context=principal.database_context, bot_id=bot_id,
+        )
+    except TenantTradingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return row
+
+
 @router.get("/bots")
 async def list_bots(
     request: Request,
