@@ -124,51 +124,55 @@ async def lifespan(_app: FastAPI):
             await tenant_database.close()
             raise
     app.state.tenant_database = tenant_database
-    if settings.trading_mode.upper() in {"PAPER", "TESTNET", "LIVE"}:
-        runtime = build_binance_runtime(
-            settings, accounts, portfolio_state, event_bus, journal,
-            positions=positions, market_data=market_data,
-            emergency=emergency, pending_orders=pending_orders,
-        )
-        # The runtime owns the authoritative lifecycle/coordinator. Wire the
-        # router to it so restart duplicate protection and submission history
-        # use the same state as websocket execution and recovery.
-        order_router.lifecycle = runtime.coordinator.lifecycle
-        order_router.execution_coordinator = runtime.coordinator
-        await start_binance_runtime(runtime)
-        if settings.run_trading_worker:
-            reconciliation_task = asyncio.create_task(_reconciliation_loop())
-            if runtime.adapter.account.mode in {"TESTNET", "LIVE"}:
-                strategy_runner = LiveStrategyRunner(
-                    settings=settings,
-                    accounts=accounts,
-                    router=order_router,
-                    portfolio_state=portfolio_state,
-                    risk_engine=risk_engine,
-                    market_data=market_data,
-                    strategy=AdaptiveEnsembleStrategy(),
-                )
-                strategy_task = asyncio.create_task(strategy_runner.run_forever())
-    yield
-    if strategy_runner is not None:
-        strategy_runner.enabled = False
-    if strategy_task is not None:
-        strategy_task.cancel()
-        try:
-            await strategy_task
-        except asyncio.CancelledError:
-            pass
-    if reconciliation_task is not None:
-        reconciliation_task.cancel()
-        try:
-            await reconciliation_task
-        except asyncio.CancelledError:
-            pass
-    if runtime is not None:
-        await stop_binance_runtime(runtime)
-    if tenant_database is not None:
-        await tenant_database.close()
-    app.state.tenant_database = None
+    try:
+        if settings.trading_mode.upper() in {"PAPER", "TESTNET", "LIVE"}:
+            runtime = build_binance_runtime(
+                settings, accounts, portfolio_state, event_bus, journal,
+                positions=positions, market_data=market_data,
+                emergency=emergency, pending_orders=pending_orders,
+            )
+            # The runtime owns the authoritative lifecycle/coordinator. Wire the
+            # router to it so restart duplicate protection and submission history
+            # use the same state as websocket execution and recovery.
+            order_router.lifecycle = runtime.coordinator.lifecycle
+            order_router.execution_coordinator = runtime.coordinator
+            await start_binance_runtime(runtime)
+            if settings.run_trading_worker:
+                reconciliation_task = asyncio.create_task(_reconciliation_loop())
+                if runtime.adapter.account.mode in {"TESTNET", "LIVE"}:
+                    strategy_runner = LiveStrategyRunner(
+                        settings=settings,
+                        accounts=accounts,
+                        router=order_router,
+                        portfolio_state=portfolio_state,
+                        risk_engine=risk_engine,
+                        market_data=market_data,
+                        strategy=AdaptiveEnsembleStrategy(),
+                    )
+                    strategy_task = asyncio.create_task(strategy_runner.run_forever())
+    
+        yield
+    finally:
+            if strategy_runner is not None:
+                strategy_runner.enabled = False
+            if strategy_task is not None:
+                strategy_task.cancel()
+                try:
+                    await strategy_task
+                except asyncio.CancelledError:
+                    pass
+            if reconciliation_task is not None:
+                reconciliation_task.cancel()
+                try:
+                    await reconciliation_task
+                except asyncio.CancelledError:
+                    pass
+            if runtime is not None:
+                await stop_binance_runtime(runtime)
+            if tenant_database is not None:
+                await tenant_database.close()
+            app.state.tenant_database = None
+
 
 
 app = FastAPI(title="Golden Mind AI", version="1.0.0", lifespan=lifespan)
