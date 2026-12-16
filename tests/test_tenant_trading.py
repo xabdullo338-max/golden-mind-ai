@@ -47,7 +47,8 @@ class FakeConnection:
                 return None
             return self.account
         if "FROM strategy_configs WHERE id=" in sql:
-            return self.strategy if str(self.strategy["id"]) == args[0] else None        if sql.startswith("INSERT INTO bot_instances"):
+            return self.strategy if str(self.strategy["id"]) == args[0] else None
+        if sql.startswith("INSERT INTO bot_instances"):
             self.inserted_bot = {
                 "id": uuid4(), "tenant_id": TENANT,
                 "broker_account_id": self.account["id"],
