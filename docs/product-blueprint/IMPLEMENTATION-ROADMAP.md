@@ -11,8 +11,7 @@
 - [x] Add per-request tenant principal dependency that revalidates active membership/role and holds a transaction-local RLS context for the request lifetime.
 - [ ] Wire this dependency into tenant-owned API routes only after tenant repositories and ownership tests exist; keep legacy global routes separate.
 - Add migration runner and apply schema in staging with non-owner app role.
-- Implement tenant login, invite redemption and platform-admin authentication separately.
-- Add request dependencies that revalidate active membership and establish TenantContext.
+- Implement invite redemption and platform-admin authentication separately.
 - Add API integration tests for invitation replay, expiry, membership suspension and tenant isolation.
 - Keep legacy global endpoints restricted.
 
