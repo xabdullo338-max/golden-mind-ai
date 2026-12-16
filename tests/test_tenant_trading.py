@@ -25,12 +25,6 @@ class FakeConnection:
                 "id": uuid4(), "tenant_id": TENANT, "name": args[1],
                 "strategy_key": args[2], "enabled": False,
             }
-        if "FROM broker_accounts" in sql:
-            if str(self.account["id"]) != args[0] or self.account["status"] != "verified" or self.account["environment"] != args[1]:
-                return None
-            return self.account
-        if "FROM strategy_configs WHERE id=" in sql:
-            return self.strategy if str(self.strategy["id"]) == args[0] else None
         if sql.startswith("UPDATE strategy_configs"):
             self.strategy["enabled"] = args[1]
             return {
@@ -48,7 +42,12 @@ class FakeConnection:
                 return None
             self.bot["state"] = "stopped"
             return self.bot
-        if sql.startswith("INSERT INTO bot_instances"):
+        if "FROM broker_accounts" in sql:
+            if str(self.account["id"]) != args[0] or self.account["status"] != "verified" or self.account["environment"] != args[1]:
+                return None
+            return self.account
+        if "FROM strategy_configs WHERE id=" in sql:
+            return self.strategy if str(self.strategy["id"]) == args[0] else None        if sql.startswith("INSERT INTO bot_instances"):
             self.inserted_bot = {
                 "id": uuid4(), "tenant_id": TENANT,
                 "broker_account_id": self.account["id"],
