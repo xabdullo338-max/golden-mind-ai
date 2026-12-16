@@ -28,6 +28,8 @@ from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
+from .tenant_db import TenantDatabase, TenantDatabaseUnavailable
+from .tenant_login import TenantAuthenticationFailed, authenticate_tenant_member
 
 settings = Settings()
 accounts = AccountManager()
@@ -113,6 +115,15 @@ async def _reconciliation_loop() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global runtime, strategy_task, reconciliation_task, strategy_runner
+    tenant_database = None
+    if settings.database_url.strip():
+        tenant_database = TenantDatabase(settings.database_url)
+        try:
+            await tenant_database.connect()
+        except Exception:
+            await tenant_database.close()
+            raise
+    app.state.tenant_database = tenant_database
     if settings.trading_mode.upper() in {"PAPER", "TESTNET", "LIVE"}:
         runtime = build_binance_runtime(
             settings, accounts, portfolio_state, event_bus, journal,
@@ -155,9 +166,18 @@ async def lifespan(_app: FastAPI):
             pass
     if runtime is not None:
         await stop_binance_runtime(runtime)
+    if tenant_database is not None:
+        await tenant_database.close()
+    app.state.tenant_database = None
 
 
 app = FastAPI(title="Golden Mind AI", version="1.0.0", lifespan=lifespan)
+
+
+class TenantTokenRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=1024)
+    tenant_id: str = Field(min_length=1, max_length=64)
 
 
 class OrderIn(BaseModel):
@@ -168,6 +188,20 @@ class OrderIn(BaseModel):
     order_type: str = "MARKET"
     limit_price: float | None = Field(default=None, gt=0)
     metadata: dict = Field(default_factory=dict)
+
+
+@app.post("/tenant/token")
+async def tenant_token(payload: TenantTokenRequest):
+    database = getattr(app.state, "tenant_database", None)
+    if database is None or not database.is_connected:
+        raise HTTPException(status_code=503, detail="Tenant authentication is not configured; PostgreSQL is unavailable")
+    try:
+        result = await authenticate_tenant_member(database, username=payload.username, password=payload.password, tenant_id=payload.tenant_id)
+    except TenantAuthenticationFailed as exc:
+        raise HTTPException(status_code=401, detail="Invalid username or password") from exc
+    except TenantDatabaseUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Tenant database is unavailable") from exc
+    return {"access_token": result.access_token, "token_type": result.token_type, "user_id": result.principal.user_id, "tenant_id": result.principal.tenant_id, "role": result.principal.role, "scopes": list(result.principal.scopes)}
 
 
 @app.get("/health")
