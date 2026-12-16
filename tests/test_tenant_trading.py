@@ -215,3 +215,15 @@ async def test_bot_start_rejects_account_environment_mismatch(service):
     with pytest.raises(TenantTradingError, match="Bot cannot start"):
         await api.start_bot(context=TenantContext(TENANT), bot_id=bot.bot_id)
     assert db.connection.bot["state"] == "stopped"
+
+
+@pytest.mark.asyncio
+async def test_bot_requires_strategy_before_creation(service):
+    api, db = service
+    with pytest.raises(TenantTradingError, match="strategy is required"):
+        await api.create_bot(
+            context=TenantContext(TENANT),
+            broker_account_id=str(db.connection.account["id"]),
+            strategy_id=None,
+            mode="TESTNET",
+        )
