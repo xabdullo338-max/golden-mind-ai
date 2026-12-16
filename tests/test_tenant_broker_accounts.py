@@ -31,9 +31,22 @@ class FakeConnection:
             }
             return self.row
         if query.lstrip().startswith("SELECT"):
-            if self.row is None or self.row["status"] != "verified":
+            if self.row is None:
                 return None
+            if "status='verified'" in query and self.row["status"] != "verified":
+                return None
+            if "status IN ('pending','error')" in query and self.row["status"] not in {"pending", "error"}:
+                return None
+        if query.lstrip().startswith("UPDATE") and self.row is not None:
+            if "SET status='verified'" in query and self.row["status"] in {"pending", "error"}:
+                self.row["status"] = "verified"
+                return {"id": self.row["id"]}
+            if "SET status='error'" in query and self.row["status"] == "pending":
+                self.row["status"] = "error"
         return self.row
+
+    async def execute(self, query, *args):
+        return "INSERT 0 1"
 
     async def fetch(self, query, *args):
         return [self.row] if self.row else []
@@ -121,3 +134,53 @@ async def test_invalid_api_key_format_rejected_before_database_write(service):
             api_key="contains spaces", api_secret=SECRET,
         )
     assert db.connection.fetch_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_pending_testnet_credential_can_be_loaded_for_verification_only(service):
+    api, db = service
+    created = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Testnet verify", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    credential = await api.get_pending_testnet_credential(
+        context=TenantContext(TENANT), account_id=created.account_id,
+    )
+    assert credential.api_key == KEY
+    assert credential.api_secret == SECRET
+    assert db.connection.row["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_testnet_account_marked_verified_only_after_external_check(service):
+    api, db = service
+    created = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Testnet verify", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    updated = await api.set_testnet_verified(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
+    assert updated is True
+    assert db.connection.row["status"] == "verified"
+
+
+@pytest.mark.asyncio
+async def test_verified_account_cannot_be_loaded_as_pending(service):
+    api, db = service
+    created = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Testnet verify", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    await api.set_testnet_verified(
+        context=TenantContext(TENANT), account_id=created.account_id,
+        actor_user_id=ACTOR,
+    )
+    with pytest.raises(BrokerAccountError, match="unavailable"):
+        await api.get_pending_testnet_credential(
+            context=TenantContext(TENANT), account_id=created.account_id,
+        )
