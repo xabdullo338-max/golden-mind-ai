@@ -40,3 +40,28 @@ async def test_tenant_transaction_fails_closed_without_database():
             TenantContext(tenant_id="a0b1c2d3-e4f5-4678-9012-123456789abc")
         ):
             pass
+
+
+@pytest.mark.asyncio
+async def test_tenant_transaction_maps_pool_connection_loss_to_unavailable():
+    import asyncpg
+
+    class BrokenAcquire:
+        async def __aenter__(self):
+            raise asyncpg.PostgresConnectionError("connection lost")
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class BrokenPool:
+        def acquire(self):
+            return BrokenAcquire()
+
+    database = TenantDatabase("postgresql://user:pass@localhost/gmai")
+    database._pool = BrokenPool()
+
+    with pytest.raises(TenantDatabaseUnavailable, match="connection was lost"):
+        async with database.tenant_transaction(
+            TenantContext(tenant_id="a0b1c2d3-e4f5-4678-9012-123456789abc")
+        ):
+            pass
