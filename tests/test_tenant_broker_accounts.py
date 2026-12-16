@@ -30,6 +30,9 @@ class FakeConnection:
                 "api_key_ciphertext": args[3], "api_secret_ciphertext": args[4],
             }
             return self.row
+        if query.lstrip().startswith("SELECT"):
+            if self.row is None or self.row["status"] != "verified":
+                return None
         return self.row
 
     async def fetch(self, query, *args):
