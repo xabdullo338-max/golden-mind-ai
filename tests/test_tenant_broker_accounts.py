@@ -1,0 +1,120 @@
+import pytest
+from uuid import uuid4
+from cryptography.fernet import Fernet
+
+from app.secret_vault import SecretVault
+from app.tenant_broker_accounts import (
+    BrokerAccountError, TenantBrokerAccountService,
+)
+from app.tenant_db import TenantContext
+
+
+TENANT = "b0b1c2d3-e4f5-4678-9012-123456789abc"
+ACTOR = "a0b1c2d3-e4f5-4678-9012-123456789abc"
+KEY = "A" * 32
+SECRET = "B" * 48
+
+
+class FakeConnection:
+    def __init__(self):
+        self.row = None
+        self.fetch_calls = 0
+
+    async def fetchrow(self, query, *args):
+        self.fetch_calls += 1
+        if query.lstrip().startswith("INSERT"):
+            self.row = {
+                "id": uuid4(), "tenant_id": TENANT, "broker": "BINANCE_SPOT",
+                "label": args[1], "environment": args[2],
+                "status": "pending", "api_key_fingerprint": args[5],
+                "api_key_ciphertext": args[3], "api_secret_ciphertext": args[4],
+            }
+            return self.row
+        return self.row
+
+    async def fetch(self, query, *args):
+        return [self.row] if self.row else []
+
+
+class FakeDatabase:
+    def __init__(self):
+        self.connection = FakeConnection()
+        self.contexts = []
+
+    from contextlib import asynccontextmanager
+    @asynccontextmanager
+    async def tenant_transaction(self, context):
+        self.contexts.append(context.validated())
+        yield self.connection
+
+
+@pytest.fixture
+def service(monkeypatch):
+    monkeypatch.setenv("GMAI_SECRET_KEY", Fernet.generate_key().decode())
+    db = FakeDatabase()
+    return TenantBrokerAccountService(db, SecretVault()), db
+
+
+@pytest.mark.asyncio
+async def test_create_stores_ciphertext_and_returns_metadata_only(service):
+    api, db = service
+    result = await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Testnet main", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    assert result.environment == "TESTNET"
+    assert not hasattr(result, "api_key")
+    assert db.connection.row["api_key_ciphertext"] != KEY
+    assert db.connection.row["api_secret_ciphertext"] != SECRET
+    assert db.contexts[0].tenant_id == TENANT
+
+
+@pytest.mark.asyncio
+async def test_runtime_credential_only_available_for_verified_account(service):
+    api, db = service
+    await api.create(
+        context=TenantContext(TENANT), actor_user_id=ACTOR,
+        label="Testnet main", environment="TESTNET",
+        api_key=KEY, api_secret=SECRET,
+    )
+    with pytest.raises(BrokerAccountError, match="unavailable"):
+        await api.get_runtime_credential(
+            context=TenantContext(TENANT),
+            account_id=str(db.connection.row["id"]),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["LIVE", "FUTURES", "MARGIN"])
+async def test_live_and_non_spot_environments_rejected(service, environment):
+    api, _ = service
+    with pytest.raises(BrokerAccountError):
+        await api.create(
+            context=TenantContext(TENANT), actor_user_id=ACTOR,
+            label="Not allowed", environment=environment,
+            api_key=KEY, api_secret=SECRET,
+        )
+
+
+@pytest.mark.asyncio
+async def test_platform_context_cannot_create_broker_account(service):
+    api, _ = service
+    with pytest.raises(BrokerAccountError, match="tenant context"):
+        await api.create(
+            context=TenantContext(None, platform_admin=True),
+            actor_user_id=ACTOR, label="x", environment="TESTNET",
+            api_key=KEY, api_secret=SECRET,
+        )
+
+
+@pytest.mark.asyncio
+async def test_invalid_api_key_format_rejected_before_database_write(service):
+    api, db = service
+    with pytest.raises(BrokerAccountError, match="API key"):
+        await api.create(
+            context=TenantContext(TENANT), actor_user_id=ACTOR,
+            label="Bad", environment="TESTNET",
+            api_key="contains spaces", api_secret=SECRET,
+        )
+    assert db.connection.fetch_calls == 0
