@@ -189,6 +189,81 @@ class TenantBrokerAccountService:
                 account_uuid,
             )
 
+    async def disable(
+        self, *, context: TenantContext, account_id: str, actor_user_id: str,
+    ) -> bool:
+        """Disable a tenant broker account and prevent future worker credential loads."""
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        actor_id = self._uuid(actor_user_id, "actor id")
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE broker_accounts
+                SET status='disabled', updated_at=now()
+                WHERE id=$1::uuid AND status <> 'disabled'
+                RETURNING id
+                """,
+                account_uuid,
+            )
+            if row is None:
+                return False
+            await conn.execute(
+                """
+                INSERT INTO tenant_audit_events
+                    (tenant_id, actor_user_id, event_type, resource_type, resource_id, metadata)
+                VALUES ($1::uuid, $2::uuid, 'broker.account_disabled',
+                        'broker_account', $3, '{}'::jsonb)
+                """,
+                validated.tenant_id, actor_id, account_uuid,
+            )
+        return True
+
+    async def rotate_testnet_credentials(
+        self, *, context: TenantContext, account_id: str, actor_user_id: str,
+        api_key: str, api_secret: str,
+    ) -> BrokerAccountMetadata:
+        """Replace TESTNET credentials; force re-verification before worker use."""
+        validated = context.validated()
+        if validated.platform_admin:
+            raise BrokerAccountError("Tenant context is required")
+        account_uuid = self._uuid(account_id, "account id")
+        actor_id = self._uuid(actor_user_id, "actor id")
+        self._validate_credentials(api_key, api_secret)
+        try:
+            key_ciphertext = self.vault.encrypt(api_key)
+            secret_ciphertext = self.vault.encrypt(api_secret)
+            fingerprint = self.vault.fingerprint(api_key)
+        except SecretVaultError as exc:
+            raise BrokerAccountError("Credentials could not be encrypted") from exc
+        async with self.database.tenant_transaction(validated) as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE broker_accounts
+                SET api_key_ciphertext=$2, api_secret_ciphertext=$3,
+                    api_key_fingerprint=$4, status='pending', updated_at=now()
+                WHERE id=$1::uuid AND broker='BINANCE_SPOT'
+                  AND environment='TESTNET' AND status <> 'disabled'
+                RETURNING id, tenant_id, broker, label, environment, status,
+                          api_key_fingerprint
+                """,
+                account_uuid, key_ciphertext, secret_ciphertext, fingerprint,
+            )
+            if row is None:
+                raise BrokerAccountError("TESTNET account is unavailable")
+            await conn.execute(
+                """
+                INSERT INTO tenant_audit_events
+                    (tenant_id, actor_user_id, event_type, resource_type, resource_id, metadata)
+                VALUES ($1::uuid, $2::uuid, 'broker.credentials_rotated',
+                        'broker_account', $3, '{}'::jsonb)
+                """,
+                validated.tenant_id, actor_id, account_uuid,
+            )
+        return self._metadata(row)
+
     async def get_runtime_credential(
         self, *, context: TenantContext, account_id: str,
     ) -> BrokerCredential:
