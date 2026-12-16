@@ -41,6 +41,8 @@ class FakeConnection:
         if query.lstrip().startswith("SELECT"):
             if self.row is None:
                 return None
+            if "environment='TESTNET'" in query and self.row["environment"] != "TESTNET":
+                return None
             if "status='verified'" in query and self.row["status"] != "verified":
                 return None
             if "status IN ('pending','error')" in query and self.row["status"] not in {"pending", "error"}:
