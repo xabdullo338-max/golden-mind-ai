@@ -51,29 +51,30 @@ async def apply_migrations(database_url: str, app_role: str) -> list[str]:
                     if exists:
                         continue
                     await conn.execute(path.read_text(encoding="utf-8"))
-                    # Identifier is quoted by PostgreSQL format; role name is
-                    # validated above and passed as a value to format().
-                    await conn.execute(
-                        "SELECT set_config('gmai.app_role', $1, true)", app_role
-                    )
-                    await conn.execute("""
-                        DO $grant$
-                        DECLARE r name := current_setting('gmai.app_role');
-                        BEGIN
-                          EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
-                          EXECUTE format('GRANT SELECT ON users, tenants TO %I', r);
-                          EXECUTE format(
-                            'GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships, invitations, broker_accounts, strategy_configs, bot_instances, tenant_audit_events, order_intents, orders, fills, worker_leases, outbox_events TO %I',
-                            r
-                          );
-                          EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', r);
-                        END
-                        $grant$;
-                    """)
                     await conn.execute(
                         "INSERT INTO schema_migrations(version) VALUES($1)", path.name
                     )
                     applied.append(path.name)
+
+            # Grant after all migrations so later-version tables exist first.
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT set_config('gmai.app_role', $1, true)", app_role
+                )
+                await conn.execute("""
+                    DO $grant$
+                    DECLARE r name := current_setting('gmai.app_role');
+                    BEGIN
+                      EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
+                      EXECUTE format('GRANT SELECT ON users, tenants TO %I', r);
+                      EXECUTE format(
+                        'GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_memberships, invitations, broker_accounts, strategy_configs, bot_instances, tenant_audit_events, order_intents, orders, fills, worker_leases, outbox_events TO %I',
+                        r
+                      );
+                      EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', r);
+                    END
+                    $grant$;
+                """)
 
             unsafe = await conn.fetchval("""
                 SELECT count(*)
