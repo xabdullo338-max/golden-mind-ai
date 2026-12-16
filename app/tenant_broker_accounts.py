@@ -78,8 +78,8 @@ class TenantBrokerAccountService:
             key_ciphertext = self.vault.encrypt(api_key)
             secret_ciphertext = self.vault.encrypt(api_secret)
             fingerprint = self.vault.fingerprint(api_key)
-        except SecretVaultError:
-            raise
+        except SecretVaultError as exc:
+            raise BrokerAccountError("Credentials could not be encrypted") from exc
         async with self.database.tenant_transaction(validated) as conn:
             row = await conn.fetchrow(
                 """
