@@ -28,6 +28,7 @@ def test_user_store_records_tenant_and_audits_disable(tmp_path, monkeypatch):
     monkeypatch.setenv("GMAI_ADMIN_USERNAME", "platform-root")
     monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "bootstrap-password-that-is-long")
     store = UserStore(str(tmp_path / "users.db"))
+    store.create_tenant("tenant-a", "Tenant A", actor="platform-root")
     store.create_user(
         "trader-a",
         "a-very-long-password-123",
@@ -54,6 +55,14 @@ def test_super_admin_can_create_and_disable_tenant_users(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "_persistent_user_store", lambda: store)
     client = TestClient(api.app)
     headers = _headers(["read", "trade", "admin", "super_admin"])
+
+    tenant = client.post(
+        "/admin/tenants",
+        headers=headers,
+        json={"tenant_id": "tenant-a", "name": "Tenant A"},
+    )
+    assert tenant.status_code == 201
+    assert client.get("/admin/tenants", headers=headers).json()["tenants"][0]["tenant_id"] == "tenant-a"
 
     created = client.post(
         "/admin/users",
@@ -119,6 +128,7 @@ def test_disabling_user_invalidates_existing_access_token(monkeypatch, tmp_path)
     import app.auth as auth
 
     store = UserStore(str(tmp_path / "users.db"))
+    store.create_tenant("tenant-r", "Tenant R", actor="platform-root")
     store.create_user(
         "revoked-trader",
         "a-very-long-password-123",
@@ -156,6 +166,7 @@ def test_password_reset_invalidates_existing_access_token(monkeypatch, tmp_path)
     import app.auth as auth
 
     store = UserStore(str(tmp_path / "users.db"))
+    store.create_tenant("tenant-p", "Tenant P", actor="platform-root")
     store.create_user(
         "password-reset-user",
         "original-long-password-123",
