@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -82,7 +83,7 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
         else:
             try:
                 identity = UserStore().get_user(subject)
-            except (OSError, RuntimeError) as error:
+            except (OSError, RuntimeError, sqlite3.Error) as error:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Authentication storage is unavailable",
