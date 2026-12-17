@@ -50,7 +50,16 @@ class UserStore:
         username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
         password = os.getenv("GMAI_ADMIN_PASSWORD", "")
         if not username or not password:
+            # Without an explicit bootstrap identity, fail closed: no stored
+            # account may retain platform Super Admin privileges.
+            db.execute(
+                "UPDATE users SET role='viewer', tenant_id=NULL WHERE role='super_admin'"
+            )
             return
+        db.execute(
+            "UPDATE users SET role='viewer', tenant_id=NULL WHERE role='super_admin' AND username<>?",
+            (username,),
+        )
         existing = db.execute(
             "SELECT 1 FROM users WHERE username=?",
             (username,),
