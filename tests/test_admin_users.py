@@ -135,7 +135,7 @@ def test_disabling_user_invalidates_existing_access_token(monkeypatch, tmp_path)
         "trader",
         tenant_id="tenant-r",
     )
-    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    monkeypatch.setattr(auth, "get_user_store", lambda: store)
     token = create_access_token(
         "revoked-trader",
         ["read", "trade"],
@@ -173,7 +173,7 @@ def test_password_reset_invalidates_existing_access_token(monkeypatch, tmp_path)
         "trader",
         tenant_id="tenant-p",
     )
-    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    monkeypatch.setattr(auth, "get_user_store", lambda: store)
     token = create_access_token(
         "password-reset-user",
         ["read", "trade"],
@@ -203,7 +203,7 @@ def test_disabling_tenant_disables_all_members_and_revokes_tokens(monkeypatch, t
         "trader",
         tenant_id="tenant-z",
     )
-    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    monkeypatch.setattr(auth, "get_user_store", lambda: store)
     token = create_access_token(
         "tenant-z-user",
         ["read", "trade"],
