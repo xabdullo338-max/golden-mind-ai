@@ -67,8 +67,33 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
         payload = jwt.decode(token, _secret(), algorithms=["HS256"])
     except InvalidTokenError as e:
         raise exc from e
-    if not payload.get("sub"):
+    subject = payload.get("sub")
+    if not subject:
         raise exc
+
+    # Tokens issued by the current login flow carry role claims. Re-check the
+    # durable identity on each request so disabling a user or changing their
+    # role invalidates already-issued tokens immediately.
+    if payload.get("role"):
+        if os.getenv("VERCEL") == "1":
+            env_username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
+            if subject != env_username or payload.get("role") != "super_admin":
+                raise exc
+        else:
+            try:
+                identity = UserStore().get_user(subject)
+            except (OSError, RuntimeError) as error:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Authentication storage is unavailable",
+                ) from error
+            if (
+                identity is None
+                or identity["disabled"]
+                or identity["role"] != payload.get("role")
+                or identity.get("tenant_id") != payload.get("tenant_id")
+            ):
+                raise exc
     return payload
 
 
