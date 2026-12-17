@@ -1,0 +1,92 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app.api as api
+from app.auth import create_access_token, role_scopes
+from app.users import UserStore
+
+
+def _headers(scopes: list[str]) -> dict[str, str]:
+    token = create_access_token("platform-root", scopes)
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_platform_super_admin_is_distinct_from_tenant_admin():
+    assert "super_admin" in role_scopes("super_admin")
+    assert "admin" in role_scopes("super_admin")
+    assert "super_admin" not in role_scopes("tenant_admin")
+    assert "admin" not in role_scopes("tenant_admin")
+    assert "admin" not in role_scopes("admin")
+
+
+def test_user_store_records_tenant_and_audits_disable(tmp_path):
+    store = UserStore(str(tmp_path / "users.db"))
+    store.create_user(
+        "trader-a",
+        "a-very-long-password-123",
+        "trader",
+        tenant_id="tenant-a",
+        actor="platform-root",
+    )
+    users = store.list_users()
+    assert users == [{
+        "username": "trader-a",
+        "role": "trader",
+        "disabled": False,
+        "tenant_id": "tenant-a",
+    }]
+    assert store.disable_user("trader-a", actor="platform-root") is True
+    assert store.authenticate("trader-a", "a-very-long-password-123") is None
+    with pytest.raises(ValueError, match="Super Admin"):
+        store.disable_user("platform-root", actor="platform-root")
+
+
+def test_super_admin_can_create_and_disable_tenant_users(monkeypatch, tmp_path):
+    store = UserStore(str(tmp_path / "users.db"))
+    monkeypatch.setattr(api, "_persistent_user_store", lambda: store)
+    client = TestClient(api.app)
+    headers = _headers(["read", "trade", "admin", "super_admin"])
+
+    created = client.post(
+        "/admin/users",
+        headers=headers,
+        json={
+            "username": "tenant-a-trader",
+            "password": "a-very-long-password-123",
+            "role": "trader",
+            "tenant_id": "tenant-a",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["tenant_id"] == "tenant-a"
+
+    listed = client.get("/admin/users", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["users"][0]["username"] == "tenant-a-trader"
+    assert "password_hash" not in listed.text
+
+    disabled = client.post("/admin/users/tenant-a-trader/disable", headers=headers)
+    assert disabled.status_code == 200
+    assert store.authenticate("tenant-a-trader", "a-very-long-password-123") is None
+
+
+def test_tenant_admin_cannot_manage_platform_users(monkeypatch, tmp_path):
+    store = UserStore(str(tmp_path / "users.db"))
+    monkeypatch.setattr(api, "_persistent_user_store", lambda: store)
+    client = TestClient(api.app)
+    headers = _headers(["read", "tenant_admin"])
+
+    response = client.get("/admin/users", headers=headers)
+    assert response.status_code == 403
+
+    response = client.post(
+        "/admin/users",
+        headers=headers,
+        json={
+            "username": "attacker",
+            "password": "a-very-long-password-123",
+            "role": "viewer",
+            "tenant_id": "tenant-a",
+        },
+    )
+    assert response.status_code == 403
