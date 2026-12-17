@@ -260,3 +260,19 @@ def test_super_admin_console_is_served_by_backend():
     assert "GOLDEN MIND AI" in response.text
     assert "Tenantlar" in response.text
     assert "EMERGENCY STOP" in response.text
+
+def test_bot_start_requires_server_worker_and_scalping_flags(monkeypatch):
+    client = TestClient(api.app)
+    headers = _headers(["read", "trade", "admin", "super_admin"])
+
+    monkeypatch.setattr(api.settings, "run_trading_worker", False)
+    monkeypatch.setattr(api.settings, "scalping_enabled", True)
+    response = client.post("/bot/start", headers=headers, json={})
+    assert response.status_code == 503
+    assert "worker is disabled" in response.json()["detail"]
+
+    monkeypatch.setattr(api.settings, "run_trading_worker", True)
+    monkeypatch.setattr(api.settings, "scalping_enabled", False)
+    response = client.post("/bot/start", headers=headers, json={})
+    assert response.status_code == 403
+    assert "Scalping strategy is disabled" in response.json()["detail"]
