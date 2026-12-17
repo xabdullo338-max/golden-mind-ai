@@ -13,6 +13,10 @@ password_hash = PasswordHash.recommended()
 ALLOWED_TENANT_ROLES = {"tenant_admin", "trader", "viewer"}
 
 
+class DuplicateRecordError(RuntimeError):
+    pass
+
+
 class UserStore:
     """Local user directory.
 
@@ -97,10 +101,13 @@ class UserStore:
             raise ValueError("tenant name must contain 1-120 characters")
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path) as db:
-            db.execute(
-                "INSERT INTO tenants(tenant_id,name,status,created_at) VALUES(?,?,?,?)",
-                (tenant, label, "active", now),
-            )
+            try:
+                db.execute(
+                    "INSERT INTO tenants(tenant_id,name,status,created_at) VALUES(?,?,?,?)",
+                    (tenant, label, "active", now),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise DuplicateRecordError("tenant already exists") from exc
             db.execute(
                 "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
                 (actor, "tenant.created", tenant, tenant, now),
@@ -167,10 +174,13 @@ class UserStore:
             ).fetchone()
             if tenant_row is None or tenant_row[0] != "active":
                 raise ValueError("tenant does not exist or is disabled")
-            db.execute(
-                "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,?)",
-                (normalized, password_hash.hash(password), normalized_role, tenant),
-            )
+            try:
+                db.execute(
+                    "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,?)",
+                    (normalized, password_hash.hash(password), normalized_role, tenant),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise DuplicateRecordError("username already exists") from exc
             db.execute(
                 "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
                 (actor, "user.created", normalized, tenant, datetime.now(timezone.utc).isoformat()),
@@ -281,3 +291,12 @@ class UserStore:
             "tenant_id": row[4],
             "token_version": row[5],
         }
+
+
+def get_user_store():
+    """Select durable PostgreSQL when DATABASE_URL is configured, else local SQLite."""
+    dsn = os.getenv("DATABASE_URL", "").strip()
+    if dsn:
+        from .postgres_users import PostgresUserStore
+        return PostgresUserStore(dsn)
+    return UserStore()
