@@ -78,16 +78,26 @@ class UserStore:
             (username,),
         )
         existing = db.execute(
-            "SELECT 1 FROM users WHERE username=?",
+            "SELECT password_hash FROM users WHERE username=?",
             (username,),
         ).fetchone()
         if existing:
-            # Only the account explicitly configured as the deployment
-            # bootstrap identity is promoted to platform Super Admin.
-            db.execute(
-                "UPDATE users SET role='super_admin', tenant_id=NULL, disabled=0 WHERE username=?",
-                (username,),
-            )
+            # Rotate the stored verifier and token version when the deployment
+            # password changes; existing JWTs are then rejected immediately.
+            try:
+                password_unchanged = password_hash.verify(password, existing[0])
+            except Exception:
+                password_unchanged = False
+            if password_unchanged:
+                db.execute(
+                    "UPDATE users SET role='super_admin', tenant_id=NULL, disabled=0 WHERE username=?",
+                    (username,),
+                )
+            else:
+                db.execute(
+                    "UPDATE users SET password_hash=?, role='super_admin', tenant_id=NULL, disabled=0, token_version=token_version+1 WHERE username=?",
+                    (password_hash.hash(password), username),
+                )
             return
         db.execute(
             "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,NULL)",
