@@ -86,8 +86,10 @@ The environment-configured bootstrap identity is the platform `super_admin`. It 
 - `GET /admin/users`
 - `POST /admin/users` with `username`, a 12+ character password, `role` (`tenant_admin`, `trader`, or `viewer`) and `tenant_id`
 - `POST /admin/users/{username}/disable`
+- `POST /admin/users/{username}/password` with a new 12+ character password
+- `GET /admin/audit` for recent user-administration events
 
-Tenant admins do not receive the global `admin` or `super_admin` scopes. User administration is currently local SQLite only and is intentionally disabled on Vercel because its filesystem is ephemeral. This is an initial identity-management layer, not full multi-tenant trading: separate tenant broker accounts, per-account ownership enforcement, encrypted credential vault, PostgreSQL persistence and cross-tenant trading isolation are still release blockers. Do not onboard external customers or allow tenant users to trade yet.
+Tenant admins do not receive the global `admin` or `super_admin` scopes. User administration is currently local SQLite only and is intentionally disabled on Vercel because its filesystem is ephemeral. Disabling a user or changing their role invalidates role-bearing JWTs on the next request. This is an initial identity-management layer, not full multi-tenant trading: separate tenant broker accounts, per-account ownership enforcement, encrypted credential vault, PostgreSQL persistence and cross-tenant trading isolation are still release blockers. Do not onboard external customers or allow tenant users to trade yet.
 
 ### Multi-user and remote-server readiness
 
