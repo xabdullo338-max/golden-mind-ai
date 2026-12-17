@@ -87,6 +87,9 @@ After the first successful server login, Android asks the user to create a five-
 ### Platform user administration
 
 The environment-configured bootstrap identity is the platform `super_admin`. It can manage tenant users using:
+- `GET /admin/tenants`
+- `POST /admin/tenants` with `tenant_id` and `name`
+- `POST /admin/tenants/{tenant_id}/disable` (disables every user in that tenant)
 - `GET /admin/users`
 - `POST /admin/users` with `username`, a 12+ character password, `role` (`tenant_admin`, `trader`, or `viewer`) and `tenant_id`
 - `POST /admin/users/{username}/disable`
