@@ -710,12 +710,21 @@ async def bot_stop(_: dict = Depends(require_scope("admin"))):
 
 @app.post("/kill-switch/stop")
 async def stop(_: dict = Depends(require_scope("admin"))):
+    # Emergency stop must disarm the strategy as well as block order routing.
+    # Resetting the kill switch must never silently resume an enabled strategy.
+    if strategy_runner is not None:
+        strategy_runner.enabled = False
     kill_switch.stop_all()
-    return {"status": "stopped"}
+    return {"status": "stopped", "bot_enabled": False}
 
 
 @app.post("/kill-switch/reset")
 async def reset(_: dict = Depends(require_scope("admin"))):
+    if strategy_runner is not None and strategy_runner.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Stop the strategy before resetting the kill switch",
+        )
     kill_switch.resume()
     execution_circuit.reset()
-    return {"status": "reset", "execution_circuit": execution_circuit.snapshot()}
+    return {"status": "reset", "bot_enabled": False, "execution_circuit": execution_circuit.snapshot()}
