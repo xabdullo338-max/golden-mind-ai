@@ -218,3 +218,37 @@ def test_disabling_tenant_disables_all_members_and_revokes_tokens(monkeypatch, t
     assert store.disable_tenant("tenant-z", actor="platform-root") is True
     assert store.authenticate("tenant-z-user", "tenant-z-long-password-123") is None
     assert client.get("/protected/ping", headers=headers).status_code == 401
+
+def test_vercel_uses_postgres_user_store_for_tenant_login(monkeypatch, tmp_path):
+    import app.auth as auth
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://configured-in-test")
+    monkeypatch.setenv("GMAI_ADMIN_USERNAME", "platform-root")
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "platform-root-password-long")
+    store = UserStore(str(tmp_path / "users.db"))
+    store.create_tenant("tenant-v", "Tenant V", actor="platform-root")
+    store.create_user(
+        "vercel-tenant-user",
+        "vercel-tenant-password-123",
+        "trader",
+        tenant_id="tenant-v",
+    )
+    monkeypatch.setattr(auth, "get_user_store", lambda: store)
+
+    identity = auth.authenticate("vercel-tenant-user", "vercel-tenant-password-123")
+    assert identity is not None
+    assert identity["tenant_id"] == "tenant-v"
+    token = create_access_token(
+        identity["username"],
+        role_scopes(identity["role"]),
+        role=identity["role"],
+        tenant_id=identity["tenant_id"],
+        token_version=identity["token_version"],
+    )
+    client = TestClient(api.app)
+    response = client.get(
+        "/protected/ping",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
