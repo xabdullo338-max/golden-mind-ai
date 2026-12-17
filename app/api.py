@@ -175,6 +175,17 @@ async def desktop_terminal():
     return FileResponse(terminal_file, media_type="text/html")
 
 
+@app.get("/admin", include_in_schema=False)
+async def super_admin_console():
+    """Serve the Super Admin UI; all data and mutations remain API-authorized."""
+    from pathlib import Path
+
+    admin_file = Path(__file__).resolve().parents[1] / "desktop" / "admin.html"
+    if not admin_file.is_file():
+        raise HTTPException(status_code=404, detail="Super Admin console is not installed")
+    return FileResponse(admin_file, media_type="text/html")
+
+
 class TenantCreateIn(BaseModel):
     tenant_id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=120)
