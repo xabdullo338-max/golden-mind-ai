@@ -141,25 +141,28 @@ def authenticate(username: str, password: str) -> dict | None:
     # relying on a mutable SQLite file for authentication.
     env_username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
     env_password = os.getenv("GMAI_ADMIN_PASSWORD", "")
-    if env_username and env_password:
-        if hmac.compare_digest(username.strip(), env_username) and hmac.compare_digest(
-            password, env_password
-        ):
-            if os.getenv("VERCEL") == "1":
-                return {
-                    "username": env_username,
-                    "role": "super_admin",
-                    "disabled": False,
-                    "tenant_id": None,
-                    "token_version": 0,
-                }
-            # The local persistent user store provides a version counter so
-            # password resets invalidate previously issued access tokens.
-            identity = get_user_store().get_user(env_username)
-            if identity and identity["role"] == "super_admin" and not identity["disabled"]:
-                return identity
-            return None
+    try:
+        if env_username and env_password:
+            if hmac.compare_digest(username.strip(), env_username) and hmac.compare_digest(
+                password, env_password
+            ):
+                if os.getenv("VERCEL") == "1":
+                    return {
+                        "username": env_username,
+                        "role": "super_admin",
+                        "disabled": False,
+                        "tenant_id": None,
+                        "token_version": 0,
+                    }
+                # The persistent user store provides a version counter so
+                # password resets invalidate previously issued access tokens.
+                identity = get_user_store().get_user(env_username)
+                if identity and identity["role"] == "super_admin" and not identity["disabled"]:
+                    return identity
+                return None
 
-    if os.getenv("VERCEL") != "1":
-        return get_user_store().authenticate(username, password)
-    return None
+        if os.getenv("VERCEL") != "1":
+            return get_user_store().authenticate(username, password)
+        return None
+    except (OSError, RuntimeError, sqlite3.Error, psycopg.Error) as error:
+        raise RuntimeError("Authentication storage is unavailable") from error
