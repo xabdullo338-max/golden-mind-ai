@@ -53,6 +53,21 @@ Run tests:
 pytest -q
 ```
 
+
+### Docker (local, PAPER-only default)
+
+1. Copy `.env.example` to `.env`.
+2. Set `GMAI_JWT_SECRET` to a random value of at least 32 bytes.
+3. Set a unique `GMAI_ADMIN_USERNAME` and strong `GMAI_ADMIN_PASSWORD`.
+4. Run `docker compose up --build -d`.
+5. Open `http://127.0.0.1:8000/health`.
+
+Docker Compose binds the API to localhost only and persists the SQLite data directory in a named volume. Do not publish port 8000 to the public internet. The included Compose service is a local API/runtime foundation; it is not an always-on remote trading deployment. Turning off the host machine stops it.
+
+### Multi-user and remote-server readiness
+
+The current account runtime is still single-account. Global account and trading endpoints are temporarily restricted to the admin role until tenant ownership and cross-account isolation are implemented. This is a fail-closed safety measure, not a completed Super Admin or multi-tenant product. Do not onboard external users or deploy real-money trading yet.
+
 ### Safety model
 
 New order execution is blocked when:
