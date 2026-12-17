@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
+import psycopg
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -253,7 +255,10 @@ def _persistent_user_store():
             status_code=503,
             detail="User administration requires PostgreSQL; configure DATABASE_URL in the hosting environment",
         )
-    return get_user_store()
+    try:
+        return get_user_store()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="User database is unavailable") from exc
 
 
 @app.get("/admin/tenants")
