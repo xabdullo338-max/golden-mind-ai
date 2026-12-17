@@ -67,14 +67,24 @@ class PostgresUserStore:
             (username,),
         )
         existing = db.execute(
-            "SELECT username FROM users WHERE username=%s",
+            "SELECT password_hash FROM users WHERE username=%s",
             (username,),
         ).fetchone()
         if existing:
-            db.execute(
-                "UPDATE users SET role='super_admin', tenant_id=NULL, disabled=FALSE WHERE username=%s",
-                (username,),
-            )
+            try:
+                password_unchanged = password_hash.verify(password, existing["password_hash"])
+            except Exception:
+                password_unchanged = False
+            if password_unchanged:
+                db.execute(
+                    "UPDATE users SET role='super_admin', tenant_id=NULL, disabled=FALSE WHERE username=%s",
+                    (username,),
+                )
+            else:
+                db.execute(
+                    "UPDATE users SET password_hash=%s, role='super_admin', tenant_id=NULL, disabled=FALSE, token_version=token_version+1 WHERE username=%s",
+                    (password_hash.hash(password), username),
+                )
         else:
             db.execute(
                 "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(%s,%s,'super_admin',FALSE,NULL)",
