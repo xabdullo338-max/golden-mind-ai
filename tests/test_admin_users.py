@@ -122,3 +122,16 @@ def test_disabling_user_invalidates_existing_access_token(monkeypatch, tmp_path)
     assert client.get("/protected/ping", headers=headers).status_code == 200
     assert store.disable_user("revoked-trader", actor="platform-root") is True
     assert client.get("/protected/ping", headers=headers).status_code == 401
+
+def test_bootstrap_identity_change_demotes_old_super_admin(tmp_path, monkeypatch):
+    path = str(tmp_path / "users.db")
+    monkeypatch.setenv("GMAI_ADMIN_USERNAME", "first-root")
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "first-root-password-long")
+    first = UserStore(path)
+    assert first.get_user("first-root")["role"] == "super_admin"
+
+    monkeypatch.setenv("GMAI_ADMIN_USERNAME", "second-root")
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "second-root-password-long")
+    second = UserStore(path)
+    assert second.get_user("first-root")["role"] == "viewer"
+    assert second.get_user("second-root")["role"] == "super_admin"
