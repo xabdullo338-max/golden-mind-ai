@@ -21,3 +21,16 @@ data/*.sqlite3
 # Local editor and OS files
 .DS_Store
 .vscode/
+
+# Signing material and private certificates
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Android build outputs
+android/.gradle/
+android/**/build/
+*.apk
+*.aab
