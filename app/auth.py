@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import os
 import sqlite3
+import psycopg
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 
-from .users import UserStore
+from .users import get_user_store
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")
 
@@ -85,8 +86,8 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
                 raise exc
         else:
             try:
-                identity = UserStore().get_user(subject)
-            except (OSError, RuntimeError, sqlite3.Error) as error:
+                identity = get_user_store().get_user(subject)
+            except (OSError, RuntimeError, sqlite3.Error, psycopg.Error) as error:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Authentication storage is unavailable",
@@ -114,7 +115,7 @@ def decode_access_token(token: str) -> dict:
             if subject != env_username or payload.get("role") != "super_admin":
                 raise InvalidTokenError("identity is no longer active")
         else:
-            identity = UserStore().get_user(subject)
+            identity = get_user_store().get_user(subject)
             if (
                 identity is None
                 or identity["disabled"]
@@ -154,11 +155,11 @@ def authenticate(username: str, password: str) -> dict | None:
                 }
             # The local persistent user store provides a version counter so
             # password resets invalidate previously issued access tokens.
-            identity = UserStore().get_user(env_username)
+            identity = get_user_store().get_user(env_username)
             if identity and identity["role"] == "super_admin" and not identity["disabled"]:
                 return identity
             return None
 
     if os.getenv("VERCEL") != "1":
-        return UserStore().authenticate(username, password)
+        return get_user_store().authenticate(username, password)
     return None
