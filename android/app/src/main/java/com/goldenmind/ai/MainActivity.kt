@@ -195,7 +195,13 @@ fun GoldenMindApp() {
             DevicePinGateScreen(
                 store = pinStore,
                 setup = pinGate == "setup",
-                onComplete = { pinGate = "open" }
+                onComplete = { pinGate = "open" },
+                onReauthenticate = {
+                    api.logout()
+                    pinStore.clear()
+                    session = false
+                    pinGate = "none"
+                }
             )
             return@MaterialTheme
         }
@@ -267,7 +273,8 @@ fun GoldenMindApp() {
 private fun DevicePinGateScreen(
     store: DevicePinStore,
     setup: Boolean,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    onReauthenticate: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -348,6 +355,11 @@ private fun DevicePinGateScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(if (setup) "PIN-KODNI SAQLASH" else "QULFNI OCHISH", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                }
+                if (!setup) {
+                    TextButton(onClick = onReauthenticate) {
+                        Text("PIN esdan chiqdimi? Parol bilan qayta kirish", color = Muted, fontSize = 11.sp)
+                    }
                 }
             }
         }
