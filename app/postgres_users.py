@@ -121,7 +121,7 @@ class PostgresUserStore:
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as db:
             row = db.execute(
-                "SELECT status FROM tenants WHERE tenant_id=%s",
+                "SELECT status FROM tenants WHERE tenant_id=%s FOR UPDATE",
                 (tenant,),
             ).fetchone()
             if row is None:
