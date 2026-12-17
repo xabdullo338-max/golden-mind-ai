@@ -42,6 +42,8 @@ class PostgresUserStore:
                 tenant_id TEXT,
                 token_version INTEGER NOT NULL DEFAULT 0
             )""")
+            db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS tenant_id TEXT")
+            db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0")
             db.execute("""CREATE TABLE IF NOT EXISTS user_audit (
                 id BIGSERIAL PRIMARY KEY,
                 actor TEXT NOT NULL,
