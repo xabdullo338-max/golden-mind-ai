@@ -222,6 +222,7 @@ async def health():
         "live_authorized": execution_gate.live_trading_authorized,
         "accounts": len(accounts.accounts),
         "bot_worker_enabled": settings.run_trading_worker,
+        "scalping_enabled": settings.scalping_enabled,
         "bot_enabled": bool(strategy_runner and strategy_runner.enabled),
         "bot_runner_active": bool(strategy_task is not None and not strategy_task.done()),
         "account_confirmed": bool(
