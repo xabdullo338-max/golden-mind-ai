@@ -8,6 +8,10 @@ Safety-first algorithmic trading foundation.
 
 The production application entrypoint is `app.main:app`, which imports the unified authenticated API from `app.api`.
 
+### Documentation
+
+The final six documents in the 25-document plan are indexed in [docs/INDEX.md](docs/INDEX.md), covering business operations, incident management, AI analytics, acceptance criteria, web screens and Android screens.
+
 ### Architecture
 - FastAPI authenticated API
 - Multi-account broker abstraction
