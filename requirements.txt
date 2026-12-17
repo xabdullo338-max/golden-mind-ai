@@ -13,3 +13,4 @@ cryptography
 websockets
 
 pytest-asyncio==0.25.3
+psycopg[binary]==3.2.3
