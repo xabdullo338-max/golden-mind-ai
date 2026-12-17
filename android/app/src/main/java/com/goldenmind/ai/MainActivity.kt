@@ -3,6 +3,9 @@ package com.goldenmind.ai
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -110,9 +116,26 @@ class MainActivity : ComponentActivity() {
 fun GoldenMindApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val api = remember { GoldenMindApi(context) }
+    val pinStore = remember { DevicePinStore(context) }
     var selected by remember { mutableIntStateOf(0) }
     var session by remember { mutableStateOf(api.hasSession()) }
+    var pinGate by remember {
+        mutableStateOf(
+            if (!api.hasSession()) "none"
+            else if (pinStore.isConfigured()) "unlock" else "setup"
+        )
+    }
     var localMode by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, session) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && session && pinStore.isConfigured()) {
+                pinGate = "unlock"
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var health by remember { mutableStateOf<ApiHealth?>(null) }
     var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList())}
     var market by remember { mutableStateOf<MarketTickInfo?>(null) }
@@ -171,7 +194,28 @@ fun GoldenMindApp() {
             return@MaterialTheme
         }
         if (!session) {
-            LoginScreen(api, onLoggedIn = { session = true }, onLocalMode = { localMode = true })
+            LoginScreen(
+                api,
+                onLoggedIn = {
+                    session = true
+                    pinGate = if (pinStore.isConfigured()) "unlock" else "setup"
+                },
+                onLocalMode = { localMode = true }
+            )
+            return@MaterialTheme
+        }
+        if (pinGate != "open") {
+            DevicePinGateScreen(
+                store = pinStore,
+                setup = pinGate == "setup",
+                onComplete = { pinGate = "open" },
+                onReauthenticate = {
+                    api.logout()
+                    pinStore.clear()
+                    session = false
+                    pinGate = "none"
+                }
+            )
             return@MaterialTheme
         }
     LaunchedEffect(refreshNonce) {
@@ -234,6 +278,104 @@ fun GoldenMindApp() {
             }
         }
     }
+    }
+}
+
+
+@Composable
+private fun DevicePinGateScreen(
+    store: DevicePinStore,
+    setup: Boolean,
+    onComplete: () -> Unit,
+    onReauthenticate: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        Modifier.fillMaxSize().background(Bg).padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(shape = RoundedCornerShape(28.dp), color = Card, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.Lock, null, tint = Blue, modifier = Modifier.size(42.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (setup) "Qurilma PIN-kodini yarating" else "PIN-kodni kiriting",
+                    color = Amber,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "5 raqamli PIN faqat shu telefonda tezkor qulfni ochadi. Serverga kirish uchun kuchli parol va token ishlatiladi.",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { value ->
+                        if (value.length <= 5 && value.all(Char::isDigit)) pin = value
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("5 xonali PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                )
+                if (setup) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = confirmation,
+                        onValueChange = { value ->
+                            if (value.length <= 5 && value.all(Char::isDigit)) confirmation = value
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("PIN-kodni takrorlang") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                    )
+                }
+                error?.let { Text(it, color = Red, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)) }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        if (setup) {
+                            if (pin.length != 5) {
+                                error = "PIN aynan 5 ta raqamdan iborat bo‘lishi kerak."
+                            } else if (pin != confirmation) {
+                                error = "PIN-kodlar mos kelmadi."
+                            } else {
+                                runCatching { store.savePin(pin) }
+                                    .onSuccess { error = null; onComplete() }
+                                    .onFailure { error = it.message ?: "PIN saqlanmadi." }
+                            }
+                        } else {
+                            when (val result = store.verify(pin)) {
+                                PinCheck.Success -> { error = null; onComplete() }
+                                PinCheck.Invalid -> error = "PIN noto‘g‘ri. Qayta urinib ko‘ring."
+                                is PinCheck.Locked -> error = "Xavfsizlik uchun kirish " + result.remainingSeconds + " soniyaga bloklandi."
+                            }
+                        }
+                    },
+                    enabled = if (setup) pin.length == 5 && confirmation.length == 5 else pin.length == 5,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(if (setup) "PIN-KODNI SAQLASH" else "QULFNI OCHISH", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+                }
+                if (!setup) {
+                    TextButton(onClick = onReauthenticate) {
+                        Text("PIN esdan chiqdimi? Parol bilan qayta kirish", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
     }
 }
 

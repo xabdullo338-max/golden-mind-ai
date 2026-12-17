@@ -1,7 +1,39 @@
 services:
   golden-mind-ai:
     build: .
+    init: true
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      # Local-only by default. For remote phone access, put a TLS reverse proxy
+      # in front of this service; do not bind the trading API publicly.
+      - "127.0.0.1:8000:8000"
     environment:
-      TRADING_MODE: PAPER
+      APP_ENV: ${APP_ENV:-production}
+      TRADING_MODE: ${TRADING_MODE:-PAPER}
+      RUN_TRADING_WORKER: ${RUN_TRADING_WORKER:-false}
+      SCALPING_ENABLED: ${SCALPING_ENABLED:-false}
+      LIVE_TRADING_ENABLED: "false"
+      LIVE_TRADING_AUTHORIZED: "false"
+      GMAI_DATA_DIR: /app/data
+      GMAI_JWT_SECRET: ${GMAI_JWT_SECRET:?Set GMAI_JWT_SECRET to a random value of at least 32 bytes}
+      GMAI_ADMIN_USERNAME: ${GMAI_ADMIN_USERNAME:?Set GMAI_ADMIN_USERNAME in .env}
+      GMAI_ADMIN_PASSWORD: ${GMAI_ADMIN_PASSWORD:?Set a strong GMAI_ADMIN_PASSWORD in .env}
+      DATABASE_URL: ${DATABASE_URL:-}
+      BINANCE_API_KEY: ${BINANCE_API_KEY:-}
+      BINANCE_API_SECRET: ${BINANCE_API_SECRET:-}
+      BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://testnet.binance.vision}
+    volumes:
+      - golden-mind-ai-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  golden-mind-ai-data:

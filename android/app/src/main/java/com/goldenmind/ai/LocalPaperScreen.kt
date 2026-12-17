@@ -328,6 +328,7 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                                 saveWallet(context, wallet)
                                 status = "Virtual hisob $300 ga tiklandi"
                             },
+                            enabled = !running && wallet.quantity <= 0.0,
                             modifier = Modifier.weight(1f)
                         ) { Text("Hisobni reset") }
                         OutlinedButton(
@@ -341,6 +342,8 @@ fun LocalPaperScreen(onBack: () -> Unit) {
                     }
                 }
                 item {
+                    Text("Hisobni faqat bot to‘xtagan va ochiq pozitsiya yopilganidan keyin reset qilish mumkin.",
+                        color = LocalMuted, fontSize = 11.sp)
                     Text("Ilova yopilsa yoki Android fon jarayonini to‘xtatsa, bot ham to‘xtaydi. Bu sinov simulyatori; foyda kafolati yo‘q.",
                         color = LocalMuted, fontSize = 11.sp)
                 }

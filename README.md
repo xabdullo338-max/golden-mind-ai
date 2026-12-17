@@ -8,6 +8,10 @@ Safety-first algorithmic trading foundation.
 
 The production application entrypoint is `app.main:app`, which imports the unified authenticated API from `app.api`.
 
+### Documentation
+
+The final six documents in the 25-document plan are indexed in [docs/INDEX.md](docs/INDEX.md), covering business operations, incident management, AI analytics, acceptance criteria, web screens and Android screens.
+
 ### Architecture
 - FastAPI authenticated API
 - Multi-account broker abstraction
@@ -52,6 +56,55 @@ Run tests:
 ```bash
 pytest -q
 ```
+
+
+### Docker (local, PAPER-only default)
+
+1. Copy `.env.example` to `.env`.
+2. Set `GMAI_JWT_SECRET` to a random value of at least 32 bytes.
+3. Set a unique `GMAI_ADMIN_USERNAME` and strong `GMAI_ADMIN_PASSWORD`.
+4. Run `docker compose up --build -d`.
+5. Open `http://127.0.0.1:8000/health`.
+
+Docker Compose binds the API to localhost only and persists the SQLite data directory in a named volume. Do not publish port 8000 to the public internet. The included Compose service is a local API/runtime foundation; it is not an always-on remote trading deployment. Turning off the host machine stops it.
+
+### Always-on server runtime (phone may be offline)
+
+The API and trading worker share one process and one in-memory runtime in this release. Keep that host online with Docker's restart policy; turning off the VPS/host stops the worker. Do not run a second copy of the worker against the same broker account.
+
+Safe defaults are PAPER mode, worker disabled, scalping disabled, and LIVE authorization forced off. The current automated strategy runner only starts for Binance Spot TESTNET/LIVE; LIVE remains unavailable under the committed Compose configuration. Before testing the worker, the server must be in a region where Binance Spot Testnet is officially reachable and its account state can be reconciled. A provider HTTP 451 means the endpoint is unavailable from that region; do not bypass it.
+
+To prepare a dedicated always-on host:
+1. Install Docker Engine and Docker Compose on a VPS/always-on host.
+2. Copy `.env.example` to `.env`; set a strong unique admin password and random JWT secret.
+3. Keep `TRADING_MODE=PAPER`, `RUN_TRADING_WORKER=false`, and `SCALPING_ENABLED=false` until Testnet access and deployment security have been verified.
+4. Keep port 8000 bound to loopback. For phone access, configure a domain and TLS reverse proxy; never expose the raw API port to the public internet.
+5. Only after verified Testnet connectivity, set `TRADING_MODE=TESTNET`, `RUN_TRADING_WORKER=true`, and `SCALPING_ENABLED=true`, provide Testnet-only API credentials, restart the single service, and explicitly start the bot from an authenticated Super Admin session.
+6. Verify `/health`, account reconciliation, kill switch and trade journal before any PAPER/TESTNET run.
+
+This repository does not provision a VPS, configure DNS/TLS, or deploy itself. Those steps require the user's hosting account, server address and domain. Vercel/serverless hosting is not a supported always-on trading-worker host.
+
+### Android device PIN
+
+After the first successful server login, Android asks the user to create a five-digit device-local quick-unlock PIN. The PIN verifier is an HMAC protected by a non-exportable Android Keystore key; five failed attempts trigger a temporary lockout. Trivial sequences are rejected. The PIN is not sent to the API and cannot replace the server username/password. If the PIN is forgotten, the user must re-authenticate with the full server password and set a new PIN.
+
+### Platform user administration
+
+The environment-configured bootstrap identity is the platform `super_admin`. Open `/admin` for the browser-based Super Admin console. It can manage tenants and users using:
+- `GET /admin/tenants`
+- `POST /admin/tenants` with `tenant_id` and `name`
+- `POST /admin/tenants/{tenant_id}/disable` (disables every user in that tenant)
+- `GET /admin/users`
+- `POST /admin/users` with `username`, a 12+ character password, `role` (`tenant_admin`, `trader`, or `viewer`) and `tenant_id`
+- `POST /admin/users/{username}/disable`
+- `POST /admin/users/{username}/password` with a new 12+ character password
+- `GET /admin/audit` for recent user-administration events
+
+Tenant admins do not receive the global `admin` or `super_admin` scopes. Local development uses SQLite by default. Hosted deployments, including Vercel, use PostgreSQL automatically when `DATABASE_URL` is configured; user administration returns HTTP 503 on Vercel if no persistent PostgreSQL URL is set. Disabling a user, disabling their tenant, resetting their password, or changing their role invalidates role-bearing JWTs on the next request. This is an initial identity-management layer, not full multi-tenant trading: separate tenant broker accounts, per-account ownership enforcement, encrypted credential vault, PostgreSQL persistence and cross-tenant trading isolation are still release blockers. Do not onboard external customers or allow tenant users to trade yet.
+
+### Multi-user and remote-server readiness
+
+The current account runtime is still single-account. Global account and trading endpoints are temporarily restricted to the admin role until tenant ownership and cross-account isolation are implemented. This is a fail-closed safety measure. The initial Super Admin user-management endpoints exist, but this is not yet a multi-tenant trading product. Do not onboard external users or deploy real-money trading yet.
 
 ### Safety model
 

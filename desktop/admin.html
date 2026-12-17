@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Golden Mind AI — Super Admin</title>
+  <style>
+    :root{color-scheme:dark;--bg:#07101e;--panel:#111d30;--line:#263750;--text:#edf3ff;--muted:#a6b4ca;--accent:#f6c453;--blue:#7395ff;--green:#3bd3a0;--red:#ff7180}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#172746,var(--bg) 48%);font:14px system-ui,sans-serif;color:var(--text)}
+    main{max-width:1100px;margin:0 auto;padding:28px 18px 60px}header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px}
+    h1{font-size:24px;margin:0;color:var(--accent)}h2{font-size:17px;margin:0 0 14px}p{color:var(--muted);line-height:1.5}
+    .panel{background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+    label{display:block;color:var(--muted);font-size:12px;margin:10px 0 5px}
+    input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#081426;color:var(--text)}
+    button{border:0;border-radius:10px;padding:10px 14px;background:var(--accent);color:#101827;font-weight:700;cursor:pointer;margin:8px 6px 0 0}
+    button.secondary{background:#263957;color:var(--text)}button.danger{background:#512431;color:#ffdce1}
+    button:disabled{opacity:.5;cursor:not-allowed}.hidden{display:none}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.status{white-space:pre-wrap;color:var(--muted);margin:12px 0}
+    .status.error{color:var(--red)}.status.ok{color:var(--green)}
+    table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-size:12px}
+    .pill{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:4px 8px;color:var(--muted)}
+    @media(max-width:600px){header{align-items:flex-start;flex-direction:column}main{padding:18px 12px 40px}.panel{padding:15px}table{font-size:12px}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>GOLDEN MIND AI</h1><p>Platform Super Admin • Tenant va foydalanuvchi boshqaruvi</p></div>
+    <div class="row"><span id="sessionState" class="pill">Kirish talab qilinadi</span><button id="logout" class="secondary hidden">Chiqish</button></div>
+  </header>
+
+  <section id="loginPanel" class="panel">
+    <h2>Super Admin tizimiga kirish</h2>
+    <p>Serverdagi GMAI_ADMIN_USERNAME va GMAI_ADMIN_PASSWORD orqali kiring. Parol faqat login so‘rovida yuboriladi; token brauzer xotirasida saqlanadi.</p>
+    <div class="grid">
+      <div><label for="username">Username</label><input id="username" autocomplete="username"></div>
+      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
+    </div>
+    <button id="login">Kirish</button>
+    <div id="loginStatus" class="status" role="status"></div>
+  </section>
+
+  <section id="dashboard" class="hidden">
+    <div class="grid">
+      <section class="panel">
+        <h2>Yangi tenant yaratish</h2>
+        <label for="tenantId">Tenant ID (slug)</label><input id="tenantId" placeholder="company-a">
+        <label for="tenantName">Tashkilot nomi</label><input id="tenantName" placeholder="Company A">
+        <button id="createTenant">Tenant yaratish</button>
+      </section>
+      <section class="panel">
+        <h2>Yangi foydalanuvchi yaratish</h2>
+        <label for="newUsername">Username</label><input id="newUsername" autocomplete="off">
+        <label for="newPassword">Vaqtinchalik parol (kamida 12 belgi)</label><input id="newPassword" type="password" autocomplete="new-password">
+        <label for="newRole">Role</label><select id="newRole"><option value="tenant_admin">Tenant Admin</option><option value="trader">Trader</option><option value="viewer">Viewer</option></select>
+        <label for="newTenant">Tenant</label><select id="newTenant"><option value="">Avval tenant yarating</option></select>
+        <button id="createUser">Foydalanuvchi yaratish</button>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="row"><h2 style="margin:0;flex:1">Server va bot boshqaruvi</h2><button id="refreshRuntime" class="secondary">Holatni yangilash</button></div>
+      <div class="grid">
+        <div><label>Server</label><span id="runtimeHealth" class="pill">—</span></div>
+        <div><label>Rejim</label><span id="runtimeMode" class="pill">—</span></div>
+        <div><label>Worker</label><span id="runtimeWorker" class="pill">—</span></div>
+        <div><label>Hisob / Kill switch</label><span id="runtimeSafety" class="pill">—</span></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="startBot">Botni ishga tushirish</button>
+        <button id="stopBot" class="secondary">Botni to‘xtatish</button>
+        <button id="emergencyStop" class="danger">EMERGENCY STOP</button>
+        <button id="resetKillSwitch" class="secondary">Kill switch reset</button>
+      </div>
+      <p class="muted">Bot faqat TESTNET rejimida, worker faol va broker hisobi tasdiqlanganida ishga tushadi. LIVE rejimi bu buildda o‘chiq.</p>
+    </section>
+    <section class="panel">
+      <div class="row"><h2 style="margin:0;flex:1">Tenantlar</h2><button id="refreshTenants" class="secondary">Yangilash</button></div>
+      <div id="tenantTable"></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2 style="margin:0;flex:1">Foydalanuvchilar</h2><button id="refreshUsers" class="secondary">Yangilash</button></div>
+      <div id="userTable"></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2 style="margin:0;flex:1">Audit tarixi</h2><button id="refreshAudit" class="secondary">Yangilash</button></div>
+      <div id="auditTable"></div>
+    </section>
+  </section>
+  <div id="globalStatus" class="status" role="status"></div>
+</main>
+<script>
+(() => {
+  let token = null;
+  const byId = id => document.getElementById(id);
+  const status = (message, kind = "") => {
+    const el = byId("globalStatus"); el.textContent = message; el.className = "status " + kind;
+  };
+  const authHeaders = () => ({ "Authorization": "Bearer " + token, "Content-Type": "application/json" });
+  async function api(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: { ...(options.headers || {}), ...(token ? authHeaders() : {}) } });
+    const text = await response.text();
+    let data = {}; try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { detail: text }; }
+    if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+    return data;
+  }
+  function cell(value) { const td = document.createElement("td"); td.textContent = value == null ? "—" : String(value); return td; }
+  function table(target, headings, rows) {
+    const root = byId(target); root.replaceChildren();
+    if (!rows.length) { const p = document.createElement("p"); p.textContent = "Ma’lumot yo‘q."; root.append(p); return; }
+    const t = document.createElement("table"), head = document.createElement("tr");
+    headings.forEach(h => head.append(cell(h))); const thead = document.createElement("thead"); thead.append(head); t.append(thead);
+    const body = document.createElement("tbody"); rows.forEach(row => body.append(row)); t.append(body); root.append(t);
+  }
+  async function refreshTenants() {
+    const data = await api("/admin/tenants");
+    const select = byId("newTenant"); select.replaceChildren();
+    data.tenants.filter(x => x.status === "active").forEach(x => { const o = document.createElement("option"); o.value = x.tenant_id; o.textContent = x.name + " (" + x.tenant_id + ")"; select.append(o); });
+    if (!select.options.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "Avval tenant yarating"; select.append(o); }
+    const rows = data.tenants.map(x => {
+      const tr = document.createElement("tr"); tr.append(cell(x.tenant_id),cell(x.name),cell(x.status),cell(x.created_at));
+      const action = document.createElement("td");
+      if (x.status === "active") { const b = document.createElement("button"); b.className = "danger"; b.textContent = "Bloklash"; b.onclick = async () => { if (!confirm(x.tenant_id + " tenantini va uning barcha foydalanuvchilarini bloklaysizmi?")) return; try { await api("/admin/tenants/" + encodeURIComponent(x.tenant_id) + "/disable", {method:"POST"}); await refreshAll(); status("Tenant bloklandi.","ok"); } catch(e) { status(e.message,"error"); } }; action.append(b); }
+      tr.append(action); return tr;
+    });
+    table("tenantTable",["Tenant ID","Nomi","Holati","Yaratilgan","Amal"],rows);
+  }
+  async function refreshUsers() {
+    const data = await api("/admin/users");
+    const rows = data.users.map(x => {
+      const tr = document.createElement("tr"); tr.append(cell(x.username),cell(x.role),cell(x.tenant_id),cell(x.disabled ? "Bloklangan" : "Faol"));
+      const action = document.createElement("td");
+      if (!x.disabled && x.role !== "super_admin") {
+        const reset = document.createElement("button"); reset.className = "secondary"; reset.textContent = "Parolni almashtirish";
+        reset.onclick = async () => { const password = prompt("Yangi parol (kamida 12 belgi):"); if (!password) return; try { await api("/admin/users/" + encodeURIComponent(x.username) + "/password",{method:"POST",body:JSON.stringify({password})}); status("Parol yangilandi; eski tokenlar bekor qilindi.","ok"); await refreshAudit(); } catch(e) { status(e.message,"error"); } };
+        const disable = document.createElement("button"); disable.className = "danger"; disable.textContent = "Bloklash";
+        disable.onclick = async () => { if (!confirm(x.username + " foydalanuvchisini bloklaysizmi?")) return; try { await api("/admin/users/" + encodeURIComponent(x.username) + "/disable",{method:"POST"}); await refreshAll(); status("Foydalanuvchi bloklandi.","ok"); } catch(e) { status(e.message,"error"); } };
+        action.append(reset,disable);
+      }
+      tr.append(action); return tr;
+    });
+    table("userTable",["Username","Role","Tenant","Holati","Amal"],rows);
+  }
+  async function refreshAudit() {
+    const data = await api("/admin/audit?limit=100");
+    table("auditTable",["Actor","Action","Target","Tenant","Vaqt"],data.events.map(x => { const tr=document.createElement("tr"); tr.append(cell(x.actor),cell(x.action),cell(x.target_username),cell(x.tenant_id),cell(x.created_at)); return tr; }));
+  }
+  async function refreshAll() { await Promise.all([refreshTenants(),refreshUsers(),refreshAudit()]); }
+  async function refreshRuntime() {
+    const [health, bot] = await Promise.all([api("/health"), api("/bot/status")]);
+    byId("runtimeHealth").textContent = health.status || "unknown";
+    byId("runtimeMode").textContent = bot.trading_mode || health.trading_mode || "unknown";
+    byId("runtimeWorker").textContent = bot.runner_active ? (bot.enabled ? "RUNNING" : "READY / STOPPED") : "NOT ACTIVE";
+    byId("runtimeSafety").textContent = (bot.account_confirmed ? "ACCOUNT OK" : "UNCONFIRMED") + " • " + (bot.kill_switch ? "KILL ON" : "KILL OFF");
+    byId("startBot").disabled = !health.bot_worker_enabled || !health.scalping_enabled || !bot.runner_active || bot.trading_mode !== "TESTNET" || !bot.account_confirmed || bot.kill_switch || bot.enabled;
+    byId("stopBot").disabled = !bot.enabled;
+    byId("resetKillSwitch").disabled = !bot.kill_switch;
+  }
+  async function runtimeAction(path, label, confirmText) {
+    if (confirmText && !confirm(confirmText)) return;
+    try { await api(path,{method:"POST",body:"{}"}); await refreshRuntime(); status(label,"ok"); }
+    catch(e) { status(e.message,"error"); }
+  }
+  byId("login").onclick = async () => {
+    const body = new URLSearchParams({username:byId("username").value,password:byId("password").value,grant_type:"password"});
+    try {
+      const response = await fetch("/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+      const data = await response.json(); if (!response.ok) throw new Error(data.detail || "Login xatosi");
+      token = data.access_token;
+      await refreshAll();
+      byId("loginPanel").classList.add("hidden"); byId("dashboard").classList.remove("hidden"); byId("logout").classList.remove("hidden"); byId("sessionState").textContent="Super Admin";
+      status("Tizimga muvaffaqiyatli kirdingiz.","ok");
+    } catch(e) { byId("loginStatus").textContent=e.message; byId("loginStatus").className="status error"; token=null; }
+  };
+  byId("logout").onclick = () => { token=null; byId("dashboard").classList.add("hidden"); byId("loginPanel").classList.remove("hidden"); byId("logout").classList.add("hidden"); byId("sessionState").textContent="Kirish talab qilinadi"; byId("password").value=""; status("Sessiya yopildi."); };
+  byId("createTenant").onclick = async () => { try { await api("/admin/tenants",{method:"POST",body:JSON.stringify({tenant_id:byId("tenantId").value,name:byId("tenantName").value})}); byId("tenantId").value=""; byId("tenantName").value=""; await refreshAll(); status("Tenant yaratildi.","ok"); } catch(e) { status(e.message,"error"); } };
+  byId("createUser").onclick = async () => { try { await api("/admin/users",{method:"POST",body:JSON.stringify({username:byId("newUsername").value,password:byId("newPassword").value,role:byId("newRole").value,tenant_id:byId("newTenant").value})}); byId("newUsername").value=""; byId("newPassword").value=""; await refreshAll(); status("Foydalanuvchi yaratildi.","ok"); } catch(e) { status(e.message,"error"); } };
+  byId("refreshTenants").onclick = () => refreshTenants().catch(e=>status(e.message,"error"));
+  byId("refreshUsers").onclick = () => refreshUsers().catch(e=>status(e.message,"error"));
+  byId("refreshAudit").onclick = () => refreshAudit().catch(e=>status(e.message,"error"));
+  byId("refreshRuntime").onclick = () => refreshRuntime().catch(e=>status(e.message,"error"));
+  byId("startBot").onclick = () => runtimeAction("/bot/start","Bot ishga tushdi.");
+  byId("stopBot").onclick = () => runtimeAction("/bot/stop","Bot to‘xtatildi.","Botni to‘xtatasizmi?");
+  byId("emergencyStop").onclick = () => runtimeAction("/kill-switch/stop","Emergency stop bajarildi.","Barcha savdoni darhol to‘xtatasizmi?");
+  byId("resetKillSwitch").onclick = () => runtimeAction("/kill-switch/reset","Kill switch reset qilindi.","Kill switchni qayta tiklaysizmi? Bot avtomatik ishga tushmaydi.");
+})();
+</script>
+</body>
+</html>

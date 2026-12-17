@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sqlite3
+import psycopg
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -29,6 +32,7 @@ from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
+from .users import DuplicateRecordError, get_user_store
 
 settings = Settings()
 accounts = AccountManager()
@@ -171,6 +175,33 @@ async def desktop_terminal():
     return FileResponse(terminal_file, media_type="text/html")
 
 
+@app.get("/admin", include_in_schema=False)
+async def super_admin_console():
+    """Serve the Super Admin UI; all data and mutations remain API-authorized."""
+    from pathlib import Path
+
+    admin_file = Path(__file__).resolve().parents[1] / "desktop" / "admin.html"
+    if not admin_file.is_file():
+        raise HTTPException(status_code=404, detail="Super Admin console is not installed")
+    return FileResponse(admin_file, media_type="text/html")
+
+
+class TenantCreateIn(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+
+
+class UserCreateIn(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=12, max_length=256)
+    role: str = Field(default="viewer", pattern="^(tenant_admin|trader|viewer)$")
+    tenant_id: str = Field(min_length=1, max_length=100)
+
+
+class PasswordResetIn(BaseModel):
+    password: str = Field(min_length=12, max_length=256)
+
+
 class OrderIn(BaseModel):
     client_order_id: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
@@ -191,6 +222,7 @@ async def health():
         "live_authorized": execution_gate.live_trading_authorized,
         "accounts": len(accounts.accounts),
         "bot_worker_enabled": settings.run_trading_worker,
+        "scalping_enabled": settings.scalping_enabled,
         "bot_enabled": bool(strategy_runner and strategy_runner.enabled),
         "bot_runner_active": bool(strategy_task is not None and not strategy_task.done()),
         "account_confirmed": bool(
@@ -212,7 +244,13 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
         raise HTTPException(status_code=401, detail="Incorrect username or password")
     scopes = role_scopes(user["role"])
     return {
-        "access_token": create_access_token(user["username"], scopes),
+        "access_token": create_access_token(
+            user["username"],
+            scopes,
+            role=user["role"],
+            tenant_id=user.get("tenant_id"),
+            token_version=user.get("token_version", 0),
+        ),
         "token_type": "bearer",
     }
 
@@ -221,14 +259,142 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
 async def protected_ping(_: dict = Depends(require_scope("read"))):
     return {"status": "ok"}
 
+def _persistent_user_store():
+    # Serverless /tmp storage is ephemeral. Hosted user administration must
+    # use PostgreSQL through DATABASE_URL.
+    if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="User administration requires PostgreSQL; configure DATABASE_URL in the hosting environment",
+        )
+    try:
+        return get_user_store()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="User database is unavailable") from exc
+
+
+@app.get("/admin/tenants")
+async def admin_list_tenants(_: dict = Depends(require_scope("super_admin"))):
+    return {"tenants": _persistent_user_store().list_tenants()}
+
+
+@app.post("/admin/tenants", status_code=201)
+async def admin_create_tenant(
+    payload: TenantCreateIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    try:
+        _persistent_user_store().create_tenant(
+            payload.tenant_id,
+            payload.name,
+            actor=actor["sub"],
+        )
+    except DuplicateRecordError as exc:
+        raise HTTPException(status_code=409, detail="Tenant ID already exists") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "status": "created",
+        "tenant_id": payload.tenant_id.strip().lower(),
+        "name": payload.name.strip(),
+    }
+
+
+@app.post("/admin/tenants/{tenant_id}/disable")
+async def admin_disable_tenant(
+    tenant_id: str,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    updated = _persistent_user_store().disable_tenant(tenant_id, actor=actor["sub"])
+    if not updated:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return {"status": "disabled", "tenant_id": tenant_id}
+
+
+@app.get("/admin/users")
+async def admin_list_users(_: dict = Depends(require_scope("super_admin"))):
+    return {"users": _persistent_user_store().list_users()}
+
+
+@app.post("/admin/users", status_code=201)
+async def admin_create_user(
+    payload: UserCreateIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    store = _persistent_user_store()
+    try:
+        store.create_user(
+            username=payload.username,
+            password=payload.password,
+            role=payload.role,
+            tenant_id=payload.tenant_id,
+            actor=actor["sub"],
+        )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Username already exists") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "status": "created",
+        "username": payload.username.strip(),
+        "role": payload.role,
+        "tenant_id": payload.tenant_id.strip(),
+    }
+
+
+@app.post("/admin/users/{username}/disable")
+async def admin_disable_user(
+    username: str,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    if username == actor["sub"]:
+        raise HTTPException(status_code=409, detail="You cannot disable your own Super Admin account")
+    try:
+        updated = _persistent_user_store().disable_user(username, actor=actor["sub"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "disabled", "username": username}
+
+
+@app.post("/admin/users/{username}/password")
+async def admin_reset_user_password(
+    username: str,
+    payload: PasswordResetIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    try:
+        updated = _persistent_user_store().reset_password(
+            username,
+            payload.password,
+            actor=actor["sub"],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "password_reset", "username": username}
+
+
+@app.get("/admin/audit")
+async def admin_audit_events(
+    limit: int = 100,
+    _: dict = Depends(require_scope("super_admin")),
+):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    return {"events": _persistent_user_store().list_audit(limit)}
+
+
 
 @app.get("/accounts")
-async def list_accounts(_: dict = Depends(require_scope("read"))):
+async def list_accounts(_: dict = Depends(require_scope("admin"))):
     return {"accounts": accounts.list_accounts()}
 
 
 @app.get("/accounts/{account_id}/state")
-async def account_state(account_id: str, _: dict = Depends(require_scope("read"))):
+async def account_state(account_id: str, _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
@@ -254,7 +420,7 @@ async def account_state(account_id: str, _: dict = Depends(require_scope("read")
 
 
 @app.get("/market")
-async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"))):
+async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -273,7 +439,7 @@ async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"
     }
 
 @app.get("/market-intelligence")
-async def market_intelligence(_: dict = Depends(require_scope("read"))):
+async def market_intelligence(_: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -302,7 +468,7 @@ async def market_intelligence(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/portfolio")
-async def portfolio(_: dict = Depends(require_scope("read"))):
+async def portfolio(_: dict = Depends(require_scope("admin"))):
     state = portfolio_state.get(settings.binance_account_id)
     if state is None:
         raise HTTPException(status_code=503, detail="Portfolio state unavailable")
@@ -315,7 +481,7 @@ async def portfolio(_: dict = Depends(require_scope("read"))):
     }
 
 @app.get("/risk/snapshot")
-async def risk_snapshot(_: dict = Depends(require_scope("read"))):
+async def risk_snapshot(_: dict = Depends(require_scope("admin"))):
     state = portfolio_state.get(settings.binance_account_id)
     if state is None or not state.confirmed:
         raise HTTPException(status_code=503, detail="Reconciled portfolio state unavailable")
@@ -340,7 +506,7 @@ async def risk_snapshot(_: dict = Depends(require_scope("read"))):
     }
 
 @app.get("/orders/pending")
-async def orders_pending(_: dict = Depends(require_scope("read"))):
+async def orders_pending(_: dict = Depends(require_scope("admin"))):
     account_id = settings.binance_account_id
     managed = accounts.accounts.get(account_id)
     if managed is None:
@@ -365,7 +531,7 @@ async def orders_pending(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/orders/history")
-async def orders_history(_: dict = Depends(require_scope("read"))):
+async def orders_history(_: dict = Depends(require_scope("admin"))):
     lifecycle = order_router.lifecycle
     return {"orders": [
         {
@@ -386,7 +552,7 @@ async def orders_history(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/strategy/signal")
-async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"))):
+async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -417,7 +583,7 @@ async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_sco
     }
 
 @app.get("/risk")
-async def risk(_: dict = Depends(require_scope("read"))):
+async def risk(_: dict = Depends(require_scope("admin"))):
     return {
         "max_risk_per_trade_pct": risk_engine.max_risk_per_trade_pct,
         "max_daily_loss_pct": risk_engine.max_daily_loss_pct,
@@ -430,7 +596,7 @@ async def risk(_: dict = Depends(require_scope("read"))):
 
 
 @app.post("/orders/test")
-async def test_order(payload: OrderIn, _: dict = Depends(require_scope("trade"))):
+async def test_order(payload: OrderIn, _: dict = Depends(require_scope("admin"))):
     from .order_models import OrderRequest, OrderSide, OrderType
     try:
         side = OrderSide(payload.side.upper())
@@ -444,8 +610,13 @@ async def test_order(payload: OrderIn, _: dict = Depends(require_scope("trade"))
             limit_price=payload.limit_price,
             metadata=payload.metadata,
         )
-        account_id = payload.metadata.get("account_id") or settings.binance_account_id
-        managed = accounts.accounts.get(str(account_id))
+        # Until per-user account ownership is implemented, keep execution single-account and admin-only.
+        # Never trust an API client to select another global broker account.
+        requested_account_id = payload.metadata.get("account_id")
+        if requested_account_id and str(requested_account_id) != settings.binance_account_id:
+            raise HTTPException(status_code=403, detail="Account is not available to this API session")
+        account_id = settings.binance_account_id
+        managed = accounts.accounts.get(account_id)
         if managed is not None and managed.adapter.account.mode.upper() == "LIVE":
             raise HTTPException(
                 status_code=403,
@@ -466,7 +637,7 @@ async def events_socket(websocket: WebSocket):
             return
         from .auth import decode_access_token
         claims = decode_access_token(token)
-        if "read" not in claims.get("scopes", []):
+        if "admin" not in claims.get("scopes", []):
             await websocket.close(code=4403)
             return
     except Exception:
@@ -486,7 +657,7 @@ async def events_socket(websocket: WebSocket):
         event_bus.unsubscribe(queue)
 
 @app.get("/bot/status")
-async def bot_status(_: dict = Depends(require_scope("read"))):
+async def bot_status(_: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     state = portfolio_state.get(settings.binance_account_id)
     return {
@@ -500,6 +671,10 @@ async def bot_status(_: dict = Depends(require_scope("read"))):
 
 @app.post("/bot/start")
 async def bot_start(_: dict = Depends(require_scope("admin"))):
+    if not settings.run_trading_worker:
+        raise HTTPException(status_code=503, detail="Always-on trading worker is disabled by server configuration")
+    if not settings.scalping_enabled:
+        raise HTTPException(status_code=403, detail="Scalping strategy is disabled by server configuration")
     if strategy_runner is None:
         raise HTTPException(status_code=503, detail="Strategy runner is unavailable")
     managed = accounts.accounts.get(settings.binance_account_id)
@@ -535,12 +710,21 @@ async def bot_stop(_: dict = Depends(require_scope("admin"))):
 
 @app.post("/kill-switch/stop")
 async def stop(_: dict = Depends(require_scope("admin"))):
+    # Emergency stop must disarm the strategy as well as block order routing.
+    # Resetting the kill switch must never silently resume an enabled strategy.
+    if strategy_runner is not None:
+        strategy_runner.enabled = False
     kill_switch.stop_all()
-    return {"status": "stopped"}
+    return {"status": "stopped", "bot_enabled": False}
 
 
 @app.post("/kill-switch/reset")
 async def reset(_: dict = Depends(require_scope("admin"))):
+    if strategy_runner is not None and strategy_runner.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Stop the strategy before resetting the kill switch",
+        )
     kill_switch.resume()
     execution_circuit.reset()
-    return {"status": "reset", "execution_circuit": execution_circuit.snapshot()}
+    return {"status": "reset", "bot_enabled": False, "execution_circuit": execution_circuit.snapshot()}

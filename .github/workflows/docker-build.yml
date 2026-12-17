@@ -1,0 +1,32 @@
+name: Golden Mind AI Docker Build
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - "app/**"
+      - "desktop/**"
+      - ".github/workflows/docker-build.yml"
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - "app/**"
+      - "desktop/**"
+      - ".github/workflows/docker-build.yml"
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        env:
+          GMAI_JWT_SECRET: ci-only-secret-value-at-least-32-bytes-long
+          GMAI_ADMIN_USERNAME: ci-admin
+          GMAI_ADMIN_PASSWORD: ci-only-password-never-used-outside-tests
+        run: docker compose config --quiet
+      - name: Build container image
+        run: docker build --tag golden-mind-ai:ci .

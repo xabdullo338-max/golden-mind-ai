@@ -35,6 +35,7 @@ exe = EXE(
     upx=True,
     console=False,
     disable_windowed_traceback=False,
+    uac_admin=False,
 )
 coll = COLLECT(
     exe,

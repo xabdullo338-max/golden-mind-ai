@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import tempfile
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -100,6 +101,23 @@ class DesktopLauncher:
         self.root.after(1000, self.refresh_status)
 
     def start(self) -> None:
+        # Portable mode must run from a folder writable by the signed-in user.
+        data_dir = ROOT / "data"
+        try:
+            ROOT.mkdir(parents=True, exist_ok=True)
+            data_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(prefix=".gmai-write-check-", dir=ROOT, delete=True):
+                pass
+            with tempfile.NamedTemporaryFile(prefix=".gmai-data-check-", dir=data_dir, delete=True):
+                pass
+        except OSError:
+            messagebox.showerror(
+                "Papka yozish uchun yopiq",
+                "Golden Mind AI joylashgan papkaga yozish mumkin emas. ZIP faylni "
+                "Downloads yoki Desktop kabi o'zingiz yozish huquqiga ega papkaga "
+                "chiqaring. Administrator huquqi talab qilinmaydi."
+            )
+            return
         if self.process and self.process.poll() is None:
             self.status.set("Holat: server allaqachon ishlayapti")
             return
@@ -112,7 +130,7 @@ class DesktopLauncher:
             )
             return
         env = build_runtime_environment(os.environ, load_local_env())
-        env['GMAI_DATA_DIR'] = str(ROOT / 'data')
+        env['GMAI_DATA_DIR'] = str(data_dir)
         if not (ROOT / '.env').exists():
             bundle_root = Path(getattr(sys, "_MEIPASS", ROOT))
             sample = bundle_root / "desktop" / ".env.windows.example"
