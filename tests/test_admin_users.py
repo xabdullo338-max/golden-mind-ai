@@ -19,7 +19,9 @@ def test_platform_super_admin_is_distinct_from_tenant_admin():
     assert "admin" not in role_scopes("admin")
 
 
-def test_user_store_records_tenant_and_audits_disable(tmp_path):
+def test_user_store_records_tenant_and_audits_disable(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMAI_ADMIN_USERNAME", "platform-root")
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "bootstrap-password-that-is-long")
     store = UserStore(str(tmp_path / "users.db"))
     store.create_user(
         "trader-a",
