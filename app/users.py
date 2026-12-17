@@ -6,6 +6,9 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from pwdlib import PasswordHash
+from dotenv import load_dotenv
+
+load_dotenv(override=False)
 
 from .storage import data_path
 
