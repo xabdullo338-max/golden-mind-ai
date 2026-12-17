@@ -191,3 +191,30 @@ def test_password_reset_invalidates_existing_access_token(monkeypatch, tmp_path)
         actor="platform-root",
     ) is True
     assert client.get("/protected/ping", headers=headers).status_code == 401
+
+def test_disabling_tenant_disables_all_members_and_revokes_tokens(monkeypatch, tmp_path):
+    import app.auth as auth
+
+    store = UserStore(str(tmp_path / "users.db"))
+    store.create_tenant("tenant-z", "Tenant Z", actor="platform-root")
+    store.create_user(
+        "tenant-z-user",
+        "tenant-z-long-password-123",
+        "trader",
+        tenant_id="tenant-z",
+    )
+    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    token = create_access_token(
+        "tenant-z-user",
+        ["read", "trade"],
+        role="trader",
+        tenant_id="tenant-z",
+        token_version=0,
+    )
+    client = TestClient(api.app)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.get("/protected/ping", headers=headers).status_code == 200
+    assert store.disable_tenant("tenant-z", actor="platform-root") is True
+    assert store.authenticate("tenant-z-user", "tenant-z-long-password-123") is None
+    assert client.get("/protected/ping", headers=headers).status_code == 401
