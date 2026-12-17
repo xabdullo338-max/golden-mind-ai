@@ -120,6 +120,7 @@ def decode_access_token(token: str) -> dict:
                 or identity["disabled"]
                 or identity["role"] != payload.get("role")
                 or identity.get("tenant_id") != payload.get("tenant_id")
+                or identity.get("token_version", 0) != payload.get("token_version", 0)
             ):
                 raise InvalidTokenError("identity is no longer active")
     return payload
