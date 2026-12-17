@@ -276,3 +276,29 @@ def test_bot_start_requires_server_worker_and_scalping_flags(monkeypatch):
     response = client.post("/bot/start", headers=headers, json={})
     assert response.status_code == 403
     assert "Scalping strategy is disabled" in response.json()["detail"]
+
+def test_bootstrap_password_rotation_revokes_old_super_admin_tokens(tmp_path, monkeypatch):
+    path = str(tmp_path / "users.db")
+    monkeypatch.setenv("GMAI_ADMIN_USERNAME", "rotating-root")
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "first-admin-password-long")
+    first = UserStore(path)
+    before = first.get_user("rotating-root")
+    token = create_access_token(
+        "rotating-root",
+        ["read", "trade", "admin", "super_admin"],
+        role="super_admin",
+        token_version=before["token_version"],
+    )
+
+    monkeypatch.setenv("GMAI_ADMIN_PASSWORD", "second-admin-password-long")
+    second = UserStore(path)
+    after = second.get_user("rotating-root")
+    assert after["token_version"] == before["token_version"] + 1
+    assert second.authenticate("rotating-root", "first-admin-password-long") is None
+    assert second.authenticate("rotating-root", "second-admin-password-long") is not None
+
+    import app.auth as auth
+    monkeypatch.setattr(auth, "get_user_store", lambda: second)
+    client = TestClient(api.app)
+    response = client.get("/protected/ping", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
