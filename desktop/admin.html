@@ -153,7 +153,7 @@
     byId("runtimeMode").textContent = bot.trading_mode || health.trading_mode || "unknown";
     byId("runtimeWorker").textContent = bot.runner_active ? (bot.enabled ? "RUNNING" : "READY / STOPPED") : "NOT ACTIVE";
     byId("runtimeSafety").textContent = (bot.account_confirmed ? "ACCOUNT OK" : "UNCONFIRMED") + " • " + (bot.kill_switch ? "KILL ON" : "KILL OFF");
-    byId("startBot").disabled = !bot.runner_active || bot.trading_mode !== "TESTNET" || !bot.account_confirmed || bot.kill_switch || bot.enabled;
+    byId("startBot").disabled = !health.bot_worker_enabled || !health.scalping_enabled || !bot.runner_active || bot.trading_mode !== "TESTNET" || !bot.account_confirmed || bot.kill_switch || bot.enabled;
     byId("stopBot").disabled = !bot.enabled;
     byId("resetKillSwitch").disabled = !bot.kill_switch;
   }
