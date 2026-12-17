@@ -259,3 +259,4 @@ def test_super_admin_console_is_served_by_backend():
     assert response.status_code == 200
     assert "GOLDEN MIND AI" in response.text
     assert "Tenantlar" in response.text
+    assert "EMERGENCY STOP" in response.text
