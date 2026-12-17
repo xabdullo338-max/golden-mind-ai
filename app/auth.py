@@ -24,23 +24,35 @@ def _secret() -> str:
     return value
 
 
-def create_access_token(subject: str, scopes: list[str], minutes: int = 30) -> str:
+def create_access_token(
+    subject: str,
+    scopes: list[str],
+    minutes: int = 30,
+    *,
+    role: str | None = None,
+    tenant_id: str | None = None,
+) -> str:
     now = datetime.now(UTC)
-    return jwt.encode(
-        {
-            "sub": subject,
-            "scopes": scopes,
-            "iat": now,
-            "exp": now + timedelta(minutes=minutes),
-        },
-        _secret(),
-        algorithm="HS256",
-    )
+    claims = {
+        "sub": subject,
+        "scopes": scopes,
+        "iat": now,
+        "exp": now + timedelta(minutes=minutes),
+    }
+    if role:
+        claims["role"] = role
+    if tenant_id:
+        claims["tenant_id"] = tenant_id
+    return jwt.encode(claims, _secret(), algorithm="HS256")
 
 
 def role_scopes(role: str) -> list[str]:
     return {
-        "admin": ["read", "trade", "admin"],
+        # Only the platform Super Admin can access global account/execution endpoints.
+        "super_admin": ["read", "trade", "admin", "super_admin"],
+        "tenant_admin": ["read", "tenant_admin"],
+        # Legacy admin accounts are not platform admins.
+        "admin": ["read", "tenant_admin"],
         "trader": ["read", "trade"],
         "viewer": ["read"],
     }.get(role, [])
@@ -88,8 +100,9 @@ def authenticate(username: str, password: str) -> dict | None:
         ):
             return {
                 "username": env_username,
-                "role": "admin",
+                "role": "super_admin",
                 "disabled": False,
+                "tenant_id": None,
             }
 
     if os.getenv("VERCEL") != "1":
