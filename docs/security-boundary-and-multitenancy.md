@@ -6,6 +6,7 @@
 - Super Admin can create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, and disable tenant users.
 - User records carry a `tenant_id`; password hashes use the configured Argon2-backed password hasher.
 - User creation and disable actions are written to a local audit table.
+- Tokens issued by the current login flow carry role and tenant claims; HTTP and WebSocket authorization re-check the active identity so disabling a tenant user or changing their role invalidates those tokens.
 - Tenant admins do not receive the global `admin` or `super_admin` scopes.
 - A tenant user cannot create users or disable a platform Super Admin.
 - User administration is disabled on Vercel because local `/tmp` storage is ephemeral.
@@ -31,7 +32,8 @@ These are fail-closed controls. They intentionally prevent tenant users from see
 5. Add tenant-scoped user invitation, password reset, session revocation, account assignment and auditable admin workflows.
 6. Add automated cross-tenant negative tests for every endpoint and websocket event.
 7. Separate platform control-plane administration from tenant runtime execution and isolate each tenant's strategy/risk state.
-8. Review JWT revocation, login throttling, CSRF/CORS and deployment TLS before public exposure.
+8. Add login throttling, password reset, secure device sessions and review CSRF/CORS and deployment TLS before public exposure.
+9. Implement the requested five-digit PIN only as an optional device-local quick-unlock layer after strong username/password authentication. Do not use a five-digit PIN as the sole server credential; its search space is too small for public authentication.
 
 ## Server runtime
 
