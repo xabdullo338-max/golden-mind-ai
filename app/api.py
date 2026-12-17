@@ -174,6 +174,11 @@ async def desktop_terminal():
     return FileResponse(terminal_file, media_type="text/html")
 
 
+class TenantCreateIn(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+
+
 class UserCreateIn(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=12, max_length=256)
@@ -250,6 +255,44 @@ def _persistent_user_store() -> UserStore:
             detail="User administration requires a persistent database; configure PostgreSQL before enabling it on serverless hosting",
         )
     return UserStore()
+
+
+@app.get("/admin/tenants")
+async def admin_list_tenants(_: dict = Depends(require_scope("super_admin"))):
+    return {"tenants": _persistent_user_store().list_tenants()}
+
+
+@app.post("/admin/tenants", status_code=201)
+async def admin_create_tenant(
+    payload: TenantCreateIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    try:
+        _persistent_user_store().create_tenant(
+            payload.tenant_id,
+            payload.name,
+            actor=actor["sub"],
+        )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Tenant ID already exists") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "status": "created",
+        "tenant_id": payload.tenant_id.strip().lower(),
+        "name": payload.name.strip(),
+    }
+
+
+@app.post("/admin/tenants/{tenant_id}/disable")
+async def admin_disable_tenant(
+    tenant_id: str,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    updated = _persistent_user_store().disable_tenant(tenant_id, actor=actor["sub"])
+    if not updated:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    return {"status": "disabled", "tenant_id": tenant_id}
 
 
 @app.get("/admin/users")
