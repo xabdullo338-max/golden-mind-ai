@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sqlite3
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -31,7 +30,7 @@ from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
-from .users import UserStore
+from .users import DuplicateRecordError, get_user_store
 
 settings = Settings()
 accounts = AccountManager()
@@ -246,15 +245,15 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
 async def protected_ping(_: dict = Depends(require_scope("read"))):
     return {"status": "ok"}
 
-def _persistent_user_store() -> UserStore:
-    # Serverless /tmp storage is ephemeral and must never be presented as a
-    # durable multi-user identity database.
-    if os.getenv("VERCEL") == "1":
+def _persistent_user_store():
+    # Serverless /tmp storage is ephemeral. Hosted user administration must
+    # use PostgreSQL through DATABASE_URL.
+    if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
         raise HTTPException(
             status_code=503,
-            detail="User administration requires a persistent database; configure PostgreSQL before enabling it on serverless hosting",
+            detail="User administration requires PostgreSQL; configure DATABASE_URL in the hosting environment",
         )
-    return UserStore()
+    return get_user_store()
 
 
 @app.get("/admin/tenants")
@@ -273,7 +272,7 @@ async def admin_create_tenant(
             payload.name,
             actor=actor["sub"],
         )
-    except sqlite3.IntegrityError as exc:
+    except DuplicateRecordError as exc:
         raise HTTPException(status_code=409, detail="Tenant ID already exists") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
