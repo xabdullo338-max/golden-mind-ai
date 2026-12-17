@@ -3,7 +3,7 @@
 ## Implemented identity controls
 
 - The environment-configured bootstrap identity is a distinct platform `super_admin`.
-- Super Admin can create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, disable users, reset tenant-user passwords, and inspect recent admin audit events.
+- Super Admin can create/list/disable tenants, create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, disable users, reset tenant-user passwords, and inspect recent admin audit events. Disabling a tenant disables all of its users and invalidates their existing tokens.
 - User records carry a `tenant_id`; password hashes use the configured Argon2-backed password hasher.
 - User creation and disable actions are written to a local audit table.
 - Tokens issued by the current login flow carry role and tenant claims; HTTP and WebSocket authorization re-check the active identity so disabling a tenant user or changing their role invalidates those tokens.
@@ -25,7 +25,7 @@ These are fail-closed controls. They intentionally prevent tenant users from see
 
 ## Remaining release blockers before external multi-user onboarding
 
-1. Replace local SQLite identity storage with durable PostgreSQL and schema migrations.
+1. Replace local SQLite identity storage and tenant registry with durable PostgreSQL and schema migrations.
 2. Add tenant IDs and owner IDs to broker accounts, orders, fills, positions, journal entries, risk state and API credentials.
 3. Enforce account ownership in every read, write, websocket subscription and background task.
 4. Implement a per-tenant broker-account registry and encrypted credential vault backed by a managed key service. Never store plaintext API secrets or return them from APIs.
