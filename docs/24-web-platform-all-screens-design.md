@@ -36,6 +36,7 @@ Dark professional trading terminal; restrained gold accent for platform identity
 
 - /admin serves the initial Super Admin console.
 - The console supports tenant creation/list/disable, tenant-user creation/list/disable, password reset and audit history.
+- The console also displays server/worker/reconciliation/kill-switch state and provides guarded bot start/stop, emergency stop and kill-switch reset controls.
 - /terminal serves the current desktop trading terminal.
 - Tenant trading workspace screens listed above are target designs only until tenant account ownership and isolation are complete.
 
