@@ -181,6 +181,10 @@ class UserCreateIn(BaseModel):
     tenant_id: str = Field(min_length=1, max_length=100)
 
 
+class PasswordResetIn(BaseModel):
+    password: str = Field(min_length=12, max_length=256)
+
+
 class OrderIn(BaseModel):
     client_order_id: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
@@ -292,6 +296,35 @@ async def admin_disable_user(
     if not updated:
         raise HTTPException(status_code=404, detail="User not found")
     return {"status": "disabled", "username": username}
+
+
+@app.post("/admin/users/{username}/password")
+async def admin_reset_user_password(
+    username: str,
+    payload: PasswordResetIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    try:
+        updated = _persistent_user_store().reset_password(
+            username,
+            payload.password,
+            actor=actor["sub"],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "password_reset", "username": username}
+
+
+@app.get("/admin/audit")
+async def admin_audit_events(
+    limit: int = 100,
+    _: dict = Depends(require_scope("super_admin")),
+):
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    return {"events": _persistent_user_store().list_audit(limit)}
 
 
 
