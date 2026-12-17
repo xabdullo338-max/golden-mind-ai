@@ -27,6 +27,7 @@ Native Jetpack Compose application with a dark navy background, clear card hiera
 - The five-digit PIN is device-local only; it is not sent to the API and is not a replacement for the server password.
 - PIN verifier uses HMAC under a non-exportable Android Keystore key.
 - Five failed PIN attempts trigger a temporary lockout.
+- The app returns to the PIN gate when it moves to the background and is resumed.
 - Forgotten PIN recovery clears the local session and requires full server re-authentication.
 - Logout clears the stored server token.
 - No exchange API secret, withdrawal permission or seed phrase is stored in the app.
