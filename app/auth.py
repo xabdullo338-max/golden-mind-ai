@@ -100,8 +100,23 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
 
 def decode_access_token(token: str) -> dict:
     payload = jwt.decode(token, _secret(), algorithms=["HS256"])
-    if not payload.get("sub"):
+    subject = payload.get("sub")
+    if not subject:
         raise InvalidTokenError("missing subject")
+    if payload.get("role"):
+        if os.getenv("VERCEL") == "1":
+            env_username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
+            if subject != env_username or payload.get("role") != "super_admin":
+                raise InvalidTokenError("identity is no longer active")
+        else:
+            identity = UserStore().get_user(subject)
+            if (
+                identity is None
+                or identity["disabled"]
+                or identity["role"] != payload.get("role")
+                or identity.get("tenant_id") != payload.get("tenant_id")
+            ):
+                raise InvalidTokenError("identity is no longer active")
     return payload
 
 def require_scope(scope: str):
