@@ -136,6 +136,48 @@ class UserStore:
             db.commit()
         return True
 
+    def reset_password(self, username: str, password: str, actor: str) -> bool:
+        normalized = username.strip()
+        if len(password) < 12:
+            raise ValueError("password must be at least 12 characters")
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT role,tenant_id FROM users WHERE username=?",
+                (normalized,),
+            ).fetchone()
+            if row is None:
+                return False
+            if row[0] == "super_admin":
+                raise ValueError("platform Super Admin password must be changed through deployment secrets")
+            db.execute(
+                "UPDATE users SET password_hash=? WHERE username=?",
+                (password_hash.hash(password), normalized),
+            )
+            db.execute(
+                "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
+                (actor, "user.password_reset", normalized, row[1], datetime.now(timezone.utc).isoformat()),
+            )
+            db.commit()
+        return True
+
+    def list_audit(self, limit: int = 100) -> list[dict]:
+        bounded_limit = max(1, min(int(limit), 200))
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT actor,action,target_username,tenant_id,created_at FROM user_audit ORDER BY id DESC LIMIT ?",
+                (bounded_limit,),
+            ).fetchall()
+        return [
+            {
+                "actor": row[0],
+                "action": row[1],
+                "target_username": row[2],
+                "tenant_id": row[3],
+                "created_at": row[4],
+            }
+            for row in rows
+        ]
+
     def get_user(self, username: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
