@@ -87,7 +87,7 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
         else:
             try:
                 identity = get_user_store().get_user(subject)
-            except (OSError, RuntimeError, sqlite3.Error, psycopg.Error) as error:
+            except (OSError, RuntimeError, ValueError, sqlite3.Error, psycopg.Error) as error:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Authentication storage is unavailable",
