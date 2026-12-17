@@ -73,9 +73,25 @@ def test_super_admin_can_create_and_disable_tenant_users(monkeypatch, tmp_path):
     assert listed.json()["users"][0]["username"] == "tenant-a-trader"
     assert "password_hash" not in listed.text
 
+    reset = client.post(
+        "/admin/users/tenant-a-trader/password",
+        headers=headers,
+        json={"password": "a-different-long-password-456"},
+    )
+    assert reset.status_code == 200
+    assert store.authenticate("tenant-a-trader", "a-very-long-password-123") is None
+    assert store.authenticate("tenant-a-trader", "a-different-long-password-456") is not None
+
+    audit = client.get("/admin/audit", headers=headers)
+    assert audit.status_code == 200
+    assert {event["action"] for event in audit.json()["events"]} >= {
+        "user.created",
+        "user.password_reset",
+    }
+
     disabled = client.post("/admin/users/tenant-a-trader/disable", headers=headers)
     assert disabled.status_code == 200
-    assert store.authenticate("tenant-a-trader", "a-very-long-password-123") is None
+    assert store.authenticate("tenant-a-trader", "a-different-long-password-456") is None
 
 
 def test_tenant_admin_cannot_manage_platform_users(monkeypatch, tmp_path):
