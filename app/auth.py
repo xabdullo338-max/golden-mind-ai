@@ -163,5 +163,5 @@ def authenticate(username: str, password: str) -> dict | None:
         if os.getenv("VERCEL") != "1" or os.getenv("DATABASE_URL", "").strip():
             return get_user_store().authenticate(username, password)
         return None
-    except (OSError, RuntimeError, sqlite3.Error, psycopg.Error) as error:
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, psycopg.Error) as error:
         raise RuntimeError("Authentication storage is unavailable") from error
