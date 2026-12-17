@@ -3,7 +3,7 @@
 ## Implemented identity controls
 
 - The environment-configured bootstrap identity is a distinct platform `super_admin`.
-- Super Admin can create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, and disable tenant users.
+- Super Admin can create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, disable users, reset tenant-user passwords, and inspect recent admin audit events.
 - User records carry a `tenant_id`; password hashes use the configured Argon2-backed password hasher.
 - User creation and disable actions are written to a local audit table.
 - Tokens issued by the current login flow carry role and tenant claims; HTTP and WebSocket authorization re-check the active identity so disabling a tenant user or changing their role invalidates those tokens.
