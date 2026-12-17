@@ -671,6 +671,10 @@ async def bot_status(_: dict = Depends(require_scope("admin"))):
 
 @app.post("/bot/start")
 async def bot_start(_: dict = Depends(require_scope("admin"))):
+    if not settings.run_trading_worker:
+        raise HTTPException(status_code=503, detail="Always-on trading worker is disabled by server configuration")
+    if not settings.scalping_enabled:
+        raise HTTPException(status_code=403, detail="Scalping strategy is disabled by server configuration")
     if strategy_runner is None:
         raise HTTPException(status_code=503, detail="Strategy runner is unavailable")
     managed = accounts.accounts.get(settings.binance_account_id)
