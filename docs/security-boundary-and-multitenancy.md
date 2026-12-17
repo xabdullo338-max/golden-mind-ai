@@ -9,7 +9,7 @@
 - Tokens issued by the current login flow carry role, tenant and token-version claims; HTTP and WebSocket authorization re-check the active identity so disabling a user or tenant, resetting a password, or changing a role invalidates existing tokens.
 - Tenant admins do not receive the global `admin` or `super_admin` scopes.
 - A tenant user cannot create users or disable a platform Super Admin.
-- User administration is disabled on Vercel because local `/tmp` storage is ephemeral.
+- Local development defaults to SQLite. Hosted deployments select PostgreSQL through `DATABASE_URL`; Vercel refuses user administration with HTTP 503 when no durable PostgreSQL URL is configured.
 
 ## Current trading boundary
 
@@ -25,7 +25,7 @@ These are fail-closed controls. They intentionally prevent tenant users from see
 
 ## Remaining release blockers before external multi-user onboarding
 
-1. Replace local SQLite identity storage and tenant registry with durable PostgreSQL and schema migrations.
+1. Configure and operate a managed PostgreSQL database for every hosted environment, with backups, TLS, restricted network access and a formal migration/versioning process. The PostgreSQL user/tenant store and CI integration tests are implemented; local SQLite remains for desktop development.
 2. Add tenant IDs and owner IDs to broker accounts, orders, fills, positions, journal entries, risk state and API credentials.
 3. Enforce account ownership in every read, write, websocket subscription and background task.
 4. Implement a per-tenant broker-account registry and encrypted credential vault backed by a managed key service. Never store plaintext API secrets or return them from APIs.
