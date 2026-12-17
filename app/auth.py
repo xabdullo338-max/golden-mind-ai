@@ -32,6 +32,7 @@ def create_access_token(
     *,
     role: str | None = None,
     tenant_id: str | None = None,
+    token_version: int | None = None,
 ) -> str:
     now = datetime.now(UTC)
     claims = {
@@ -44,6 +45,8 @@ def create_access_token(
         claims["role"] = role
     if tenant_id:
         claims["tenant_id"] = tenant_id
+    if token_version is not None:
+        claims["token_version"] = token_version
     return jwt.encode(claims, _secret(), algorithm="HS256")
 
 
@@ -93,6 +96,7 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
                 or identity["disabled"]
                 or identity["role"] != payload.get("role")
                 or identity.get("tenant_id") != payload.get("tenant_id")
+                or identity.get("token_version", 0) != payload.get("token_version", 0)
             ):
                 raise exc
     return payload
@@ -139,12 +143,20 @@ def authenticate(username: str, password: str) -> dict | None:
         if hmac.compare_digest(username.strip(), env_username) and hmac.compare_digest(
             password, env_password
         ):
-            return {
-                "username": env_username,
-                "role": "super_admin",
-                "disabled": False,
-                "tenant_id": None,
-            }
+            if os.getenv("VERCEL") == "1":
+                return {
+                    "username": env_username,
+                    "role": "super_admin",
+                    "disabled": False,
+                    "tenant_id": None,
+                    "token_version": 0,
+                }
+            # The local persistent user store provides a version counter so
+            # password resets invalidate previously issued access tokens.
+            identity = UserStore().get_user(env_username)
+            if identity and identity["role"] == "super_admin" and not identity["disabled"]:
+                return identity
+            return None
 
     if os.getenv("VERCEL") != "1":
         return UserStore().authenticate(username, password)
