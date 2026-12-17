@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sqlite3
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -29,6 +31,7 @@ from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
+from .users import UserStore
 
 settings = Settings()
 accounts = AccountManager()
@@ -171,6 +174,13 @@ async def desktop_terminal():
     return FileResponse(terminal_file, media_type="text/html")
 
 
+class UserCreateIn(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=12, max_length=256)
+    role: str = Field(default="viewer", pattern="^(tenant_admin|trader|viewer)$")
+    tenant_id: str = Field(min_length=1, max_length=100)
+
+
 class OrderIn(BaseModel):
     client_order_id: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
@@ -212,7 +222,12 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
         raise HTTPException(status_code=401, detail="Incorrect username or password")
     scopes = role_scopes(user["role"])
     return {
-        "access_token": create_access_token(user["username"], scopes),
+        "access_token": create_access_token(
+            user["username"],
+            scopes,
+            role=user["role"],
+            tenant_id=user.get("tenant_id"),
+        ),
         "token_type": "bearer",
     }
 
@@ -220,6 +235,64 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
 @app.get("/protected/ping")
 async def protected_ping(_: dict = Depends(require_scope("read"))):
     return {"status": "ok"}
+
+def _persistent_user_store() -> UserStore:
+    # Serverless /tmp storage is ephemeral and must never be presented as a
+    # durable multi-user identity database.
+    if os.getenv("VERCEL") == "1":
+        raise HTTPException(
+            status_code=503,
+            detail="User administration requires a persistent database; configure PostgreSQL before enabling it on serverless hosting",
+        )
+    return UserStore()
+
+
+@app.get("/admin/users")
+async def admin_list_users(_: dict = Depends(require_scope("super_admin"))):
+    return {"users": _persistent_user_store().list_users()}
+
+
+@app.post("/admin/users", status_code=201)
+async def admin_create_user(
+    payload: UserCreateIn,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    store = _persistent_user_store()
+    try:
+        store.create_user(
+            username=payload.username,
+            password=payload.password,
+            role=payload.role,
+            tenant_id=payload.tenant_id,
+            actor=actor["sub"],
+        )
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Username already exists") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "status": "created",
+        "username": payload.username.strip(),
+        "role": payload.role,
+        "tenant_id": payload.tenant_id.strip(),
+    }
+
+
+@app.post("/admin/users/{username}/disable")
+async def admin_disable_user(
+    username: str,
+    actor: dict = Depends(require_scope("super_admin")),
+):
+    if username == actor["sub"]:
+        raise HTTPException(status_code=409, detail="You cannot disable your own Super Admin account")
+    try:
+        updated = _persistent_user_store().disable_user(username, actor=actor["sub"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "disabled", "username": username}
+
 
 
 @app.get("/accounts")
