@@ -1,30 +1,46 @@
 # Security Boundary and Multi-User Readiness
 
-## Current enforced boundary
+## Implemented identity controls
 
-The current runtime is still a single configured Binance account. Until durable per-user account ownership and tenant isolation exist:
+- The environment-configured bootstrap identity is a distinct platform `super_admin`.
+- Super Admin can create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, and disable tenant users.
+- User records carry a `tenant_id`; password hashes use the configured Argon2-backed password hasher.
+- User creation and disable actions are written to a local audit table.
+- Tenant admins do not receive the global `admin` or `super_admin` scopes.
+- A tenant user cannot create users or disable a platform Super Admin.
+- User administration is disabled on Vercel because local `/tmp` storage is ephemeral.
 
-- Global account inventory, balances, portfolio, risk, market, strategy, order history and bot status endpoints require the `admin` scope.
-- Order submission requires the `admin` scope.
+## Current trading boundary
+
+The runtime still has one process-global configured Binance account. Until tenant account ownership and isolation are implemented:
+
+- Global account inventory, balances, portfolio, risk, market, strategy, order history and bot status endpoints require the platform `admin` scope.
+- Order submission requires the platform `admin` scope.
 - Order submission is pinned to `BINANCE_ACCOUNT_ID`; a client cannot select another account through `metadata.account_id`.
-- The authenticated WebSocket event stream requires the `admin` scope.
-- The public health endpoint exposes operational status only and must not expose credentials, balances, order details or user data.
+- The authenticated WebSocket event stream requires the platform `admin` scope.
+- Tenant admins, traders and viewers cannot access the global trading account or submit orders.
 
-These are temporary fail-closed controls. They deliberately prevent trader/viewer accounts from seeing or controlling a shared global account. They are not a substitute for multi-tenant support.
+These are fail-closed controls. They intentionally prevent tenant users from seeing or controlling the shared account. They are not a substitute for multi-tenant trading support.
 
-## Required before multi-user production
+## Remaining release blockers before external multi-user onboarding
 
-1. Replace the process-global account registry with durable account records.
-2. Add tenant IDs and owner IDs to users, broker accounts, orders, fills, positions, journal entries and API credentials.
+1. Replace local SQLite identity storage with durable PostgreSQL and schema migrations.
+2. Add tenant IDs and owner IDs to broker accounts, orders, fills, positions, journal entries, risk state and API credentials.
 3. Enforce account ownership in every read, write, websocket subscription and background task.
-4. Store broker credentials encrypted with a managed key; never return secrets from APIs.
-5. Add Super Admin as a separate platform role. A tenant admin must not become a platform Super Admin.
-6. Add audited user invitation, disable, revoke-session and account-assignment workflows.
-7. Add automated cross-tenant negative tests for every endpoint and websocket event.
-8. Move durable state to PostgreSQL before horizontal scaling; SQLite is only suitable for the current single-process/local phase.
+4. Implement a per-tenant broker-account registry and encrypted credential vault backed by a managed key service. Never store plaintext API secrets or return them from APIs.
+5. Add tenant-scoped user invitation, password reset, session revocation, account assignment and auditable admin workflows.
+6. Add automated cross-tenant negative tests for every endpoint and websocket event.
+7. Separate platform control-plane administration from tenant runtime execution and isolate each tenant's strategy/risk state.
+8. Review JWT revocation, login throttling, CSRF/CORS and deployment TLS before public exposure.
 
-## Release gate
+## Server runtime
 
-Do not deploy a multi-user or real-money service until all items above pass automated tests and a security review. Binance Spot TESTNET access must also be verified from the actual deployment region. HTTP 451 is a provider/location restriction and must not be bypassed.
+The API and worker are designed to share one process/runtime. Keep exactly one instance per configured broker account. Docker restart policy can restart a crashed process, but it cannot keep a powered-off host online. Vercel/serverless is not an always-on worker host. Remote phone access requires a domain, TLS reverse proxy, secure device/session handling and server-side authorization.
 
-LIVE trading remains disabled. No Futures, Margin, leverage, borrowing, withdrawals or Martingale behavior is permitted.
+## Exchange and financial safety gates
+
+- Binance Spot only. No Futures, Margin, leverage, borrowing, withdrawals or Martingale.
+- LIVE remains disabled in the committed Docker Compose configuration.
+- Binance Spot TESTNET must be reachable from the actual server region and broker state must reconcile before any bot start.
+- HTTP 451 is a provider/location restriction. Do not bypass it.
+- Do not onboard external tenants or enable real-money trading until all release blockers pass security review and end-to-end tests.
