@@ -127,6 +127,21 @@ class UserStore:
             db.commit()
         return True
 
+    def get_user(self, username: str) -> dict | None:
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT username,role,disabled,tenant_id FROM users WHERE username=?",
+                (username.strip(),),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "username": row[0],
+            "role": row[1],
+            "disabled": bool(row[2]),
+            "tenant_id": row[3],
+        }
+
     def authenticate(self, username: str, password: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
