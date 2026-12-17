@@ -231,6 +231,7 @@ async def token(form_data: OAuth2PasswordRequestForm = Depends()):
             scopes,
             role=user["role"],
             tenant_id=user.get("tenant_id"),
+            token_version=user.get("token_version", 0),
         ),
         "token_type": "bearer",
     }
