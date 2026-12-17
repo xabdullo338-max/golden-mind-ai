@@ -33,7 +33,7 @@ These are fail-closed controls. They intentionally prevent tenant users from see
 6. Add automated cross-tenant negative tests for every endpoint and websocket event.
 7. Separate platform control-plane administration from tenant runtime execution and isolate each tenant's strategy/risk state.
 8. Add login throttling, password reset, secure device sessions and review CSRF/CORS and deployment TLS before public exposure.
-9. Implement the requested five-digit PIN only as an optional device-local quick-unlock layer after strong username/password authentication. Do not use a five-digit PIN as the sole server credential; its search space is too small for public authentication.
+9. The Android client now uses a five-digit device-local quick-unlock PIN after strong username/password authentication. The PIN is HMAC-verified with an Android Keystore key, locks temporarily after repeated failures, rejects common sequences, and supports password re-authentication recovery. It is not a server credential; do not use it for public authentication.
 
 ## Server runtime
 
