@@ -132,6 +132,7 @@ class UserStore:
         tenant = tenant_id.strip().lower()
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT status FROM tenants WHERE tenant_id=?",
                 (tenant,),
@@ -172,6 +173,7 @@ class UserStore:
         if not tenant or len(tenant) > 100:
             raise ValueError("tenant_id is required and must contain at most 100 characters")
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
             tenant_row = db.execute(
                 "SELECT status FROM tenants WHERE tenant_id=?",
                 (tenant,),
