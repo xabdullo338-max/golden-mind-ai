@@ -30,11 +30,14 @@ class UserStore:
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL,
                 disabled INTEGER NOT NULL DEFAULT 0,
-                tenant_id TEXT
+                tenant_id TEXT,
+                token_version INTEGER NOT NULL DEFAULT 0
             )""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
             if "tenant_id" not in columns:
                 db.execute("ALTER TABLE users ADD COLUMN tenant_id TEXT")
+            if "token_version" not in columns:
+                db.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
             db.execute("""CREATE TABLE IF NOT EXISTS user_audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 actor TEXT NOT NULL,
@@ -128,7 +131,7 @@ class UserStore:
                 return False
             if row[0] == "super_admin":
                 raise ValueError("platform Super Admin cannot be disabled through tenant user management")
-            db.execute("UPDATE users SET disabled=1 WHERE username=?", (normalized,))
+            db.execute("UPDATE users SET disabled=1, token_version=token_version+1 WHERE username=?", (normalized,))
             db.execute(
                 "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
                 (actor, "user.disabled", normalized, row[1], datetime.now(timezone.utc).isoformat()),
@@ -150,7 +153,7 @@ class UserStore:
             if row[0] == "super_admin":
                 raise ValueError("platform Super Admin password must be changed through deployment secrets")
             db.execute(
-                "UPDATE users SET password_hash=? WHERE username=?",
+                "UPDATE users SET password_hash=?, token_version=token_version+1 WHERE username=?",
                 (password_hash.hash(password), normalized),
             )
             db.execute(
@@ -181,7 +184,7 @@ class UserStore:
     def get_user(self, username: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
-                "SELECT username,role,disabled,tenant_id FROM users WHERE username=?",
+                "SELECT username,role,disabled,tenant_id,token_version FROM users WHERE username=?",
                 (username.strip(),),
             ).fetchone()
         if row is None:
@@ -191,12 +194,13 @@ class UserStore:
             "role": row[1],
             "disabled": bool(row[2]),
             "tenant_id": row[3],
+            "token_version": row[4],
         }
 
     def authenticate(self, username: str, password: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
-                "SELECT username,password_hash,role,disabled,tenant_id FROM users WHERE username=?",
+                "SELECT username,password_hash,role,disabled,tenant_id,token_version FROM users WHERE username=?",
                 (username.strip(),),
             ).fetchone()
         if not row or row[3]:
@@ -208,4 +212,5 @@ class UserStore:
             "role": row[2],
             "disabled": bool(row[3]),
             "tenant_id": row[4],
+            "token_version": row[5],
         }
