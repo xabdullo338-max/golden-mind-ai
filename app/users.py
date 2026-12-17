@@ -4,6 +4,7 @@ import os
 import sqlite3
 from pathlib import Path
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from pwdlib import PasswordHash
 from dotenv import load_dotenv
@@ -296,10 +297,15 @@ class UserStore:
         }
 
 
+@lru_cache(maxsize=4)
+def _postgres_store(dsn: str):
+    from .postgres_users import PostgresUserStore
+    return PostgresUserStore(dsn)
+
+
 def get_user_store():
     """Select durable PostgreSQL when DATABASE_URL is configured, else local SQLite."""
     dsn = os.getenv("DATABASE_URL", "").strip()
     if dsn:
-        from .postgres_users import PostgresUserStore
-        return PostgresUserStore(dsn)
+        return _postgres_store(dsn)
     return UserStore()
