@@ -80,7 +80,7 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> dict:
     # durable identity on each request so disabling a user or changing their
     # role invalidates already-issued tokens immediately.
     if payload.get("role"):
-        if os.getenv("VERCEL") == "1":
+        if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
             env_username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
             if subject != env_username or payload.get("role") != "super_admin":
                 raise exc
@@ -110,7 +110,7 @@ def decode_access_token(token: str) -> dict:
     if not subject:
         raise InvalidTokenError("missing subject")
     if payload.get("role"):
-        if os.getenv("VERCEL") == "1":
+        if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
             env_username = os.getenv("GMAI_ADMIN_USERNAME", "").strip()
             if subject != env_username or payload.get("role") != "super_admin":
                 raise InvalidTokenError("identity is no longer active")
@@ -146,7 +146,7 @@ def authenticate(username: str, password: str) -> dict | None:
             if hmac.compare_digest(username.strip(), env_username) and hmac.compare_digest(
                 password, env_password
             ):
-                if os.getenv("VERCEL") == "1":
+                if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
                     return {
                         "username": env_username,
                         "role": "super_admin",
@@ -154,14 +154,13 @@ def authenticate(username: str, password: str) -> dict | None:
                         "tenant_id": None,
                         "token_version": 0,
                     }
-                # The persistent user store provides a version counter so
-                # password resets invalidate previously issued access tokens.
+                # The persistent store supplies token versions and tenant claims.
                 identity = get_user_store().get_user(env_username)
                 if identity and identity["role"] == "super_admin" and not identity["disabled"]:
                     return identity
                 return None
 
-        if os.getenv("VERCEL") != "1":
+        if os.getenv("VERCEL") != "1" or os.getenv("DATABASE_URL", "").strip():
             return get_user_store().authenticate(username, password)
         return None
     except (OSError, RuntimeError, sqlite3.Error, psycopg.Error) as error:
