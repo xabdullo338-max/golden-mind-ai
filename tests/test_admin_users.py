@@ -6,6 +6,11 @@ from app.auth import create_access_token, role_scopes
 from app.users import UserStore
 
 
+@pytest.fixture(autouse=True)
+def _jwt_secret(monkeypatch):
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+
+
 def _headers(scopes: list[str]) -> dict[str, str]:
     token = create_access_token("platform-root", scopes)
     return {"Authorization": f"Bearer {token}"}
@@ -30,13 +35,14 @@ def test_user_store_records_tenant_and_audits_disable(tmp_path, monkeypatch):
         tenant_id="tenant-a",
         actor="platform-root",
     )
-    users = store.list_users()
-    assert users == [{
+    users = {user["username"]: user for user in store.list_users()}
+    assert users["trader-a"] == {
         "username": "trader-a",
         "role": "trader",
         "disabled": False,
         "tenant_id": "tenant-a",
-    }]
+    }
+    assert users["platform-root"]["role"] == "super_admin"
     assert store.disable_user("trader-a", actor="platform-root") is True
     assert store.authenticate("trader-a", "a-very-long-password-123") is None
     with pytest.raises(ValueError, match="Super Admin"):
