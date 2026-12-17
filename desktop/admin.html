@@ -60,6 +60,22 @@
     </div>
 
     <section class="panel">
+      <div class="row"><h2 style="margin:0;flex:1">Server va bot boshqaruvi</h2><button id="refreshRuntime" class="secondary">Holatni yangilash</button></div>
+      <div class="grid">
+        <div><label>Server</label><span id="runtimeHealth" class="pill">—</span></div>
+        <div><label>Rejim</label><span id="runtimeMode" class="pill">—</span></div>
+        <div><label>Worker</label><span id="runtimeWorker" class="pill">—</span></div>
+        <div><label>Hisob / Kill switch</label><span id="runtimeSafety" class="pill">—</span></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="startBot">Botni ishga tushirish</button>
+        <button id="stopBot" class="secondary">Botni to‘xtatish</button>
+        <button id="emergencyStop" class="danger">EMERGENCY STOP</button>
+        <button id="resetKillSwitch" class="secondary">Kill switch reset</button>
+      </div>
+      <p class="muted">Bot faqat TESTNET rejimida, worker faol va broker hisobi tasdiqlanganida ishga tushadi. LIVE rejimi bu buildda o‘chiq.</p>
+    </section>
+    <section class="panel">
       <div class="row"><h2 style="margin:0;flex:1">Tenantlar</h2><button id="refreshTenants" class="secondary">Yangilash</button></div>
       <div id="tenantTable"></div>
     </section>
@@ -131,6 +147,21 @@
     table("auditTable",["Actor","Action","Target","Tenant","Vaqt"],data.events.map(x => { const tr=document.createElement("tr"); tr.append(cell(x.actor),cell(x.action),cell(x.target_username),cell(x.tenant_id),cell(x.created_at)); return tr; }));
   }
   async function refreshAll() { await Promise.all([refreshTenants(),refreshUsers(),refreshAudit()]); }
+  async function refreshRuntime() {
+    const [health, bot] = await Promise.all([api("/health"), api("/bot/status")]);
+    byId("runtimeHealth").textContent = health.status || "unknown";
+    byId("runtimeMode").textContent = bot.trading_mode || health.trading_mode || "unknown";
+    byId("runtimeWorker").textContent = bot.runner_active ? (bot.enabled ? "RUNNING" : "READY / STOPPED") : "NOT ACTIVE";
+    byId("runtimeSafety").textContent = (bot.account_confirmed ? "ACCOUNT OK" : "UNCONFIRMED") + " • " + (bot.kill_switch ? "KILL ON" : "KILL OFF");
+    byId("startBot").disabled = !bot.runner_active || bot.trading_mode !== "TESTNET" || !bot.account_confirmed || bot.kill_switch || bot.enabled;
+    byId("stopBot").disabled = !bot.enabled;
+    byId("resetKillSwitch").disabled = !bot.kill_switch;
+  }
+  async function runtimeAction(path, label, confirmText) {
+    if (confirmText && !confirm(confirmText)) return;
+    try { await api(path,{method:"POST",body:"{}"}); await refreshRuntime(); status(label,"ok"); }
+    catch(e) { status(e.message,"error"); }
+  }
   byId("login").onclick = async () => {
     const body = new URLSearchParams({username:byId("username").value,password:byId("password").value,grant_type:"password"});
     try {
@@ -148,6 +179,11 @@
   byId("refreshTenants").onclick = () => refreshTenants().catch(e=>status(e.message,"error"));
   byId("refreshUsers").onclick = () => refreshUsers().catch(e=>status(e.message,"error"));
   byId("refreshAudit").onclick = () => refreshAudit().catch(e=>status(e.message,"error"));
+  byId("refreshRuntime").onclick = () => refreshRuntime().catch(e=>status(e.message,"error"));
+  byId("startBot").onclick = () => runtimeAction("/bot/start","Bot ishga tushdi.");
+  byId("stopBot").onclick = () => runtimeAction("/bot/stop","Bot to‘xtatildi.","Botni to‘xtatasizmi?");
+  byId("emergencyStop").onclick = () => runtimeAction("/kill-switch/stop","Emergency stop bajarildi.","Barcha savdoni darhol to‘xtatasizmi?");
+  byId("resetKillSwitch").onclick = () => runtimeAction("/kill-switch/reset","Kill switch reset qilindi.","Kill switchni qayta tiklaysizmi? Bot avtomatik ishga tushmaydi.");
 })();
 </script>
 </body>
