@@ -24,7 +24,12 @@ class PostgresUserStore:
         self._initialize()
 
     def _connect(self):
-        return psycopg.connect(self.dsn, row_factory=dict_row, connect_timeout=5)
+        return psycopg.connect(
+            self.dsn,
+            row_factory=dict_row,
+            connect_timeout=5,
+            prepare_threshold=None,  # Supabase transaction pooler does not support prepared statements.
+        )
 
     def _initialize(self) -> None:
         with self._connect() as db:
