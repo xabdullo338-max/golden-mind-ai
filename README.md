@@ -93,7 +93,7 @@ Tenant admins do not receive the global `admin` or `super_admin` scopes. User ad
 
 ### Multi-user and remote-server readiness
 
-The current account runtime is still single-account. Global account and trading endpoints are temporarily restricted to the admin role until tenant ownership and cross-account isolation are implemented. This is a fail-closed safety measure, not a completed Super Admin or multi-tenant product. Do not onboard external users or deploy real-money trading yet.
+The current account runtime is still single-account. Global account and trading endpoints are temporarily restricted to the admin role until tenant ownership and cross-account isolation are implemented. This is a fail-closed safety measure. The initial Super Admin user-management endpoints exist, but this is not yet a multi-tenant trading product. Do not onboard external users or deploy real-money trading yet.
 
 ### Safety model
 
