@@ -6,7 +6,7 @@
 - Super Admin can create/list/disable tenants, create tenant users with roles `tenant_admin`, `trader`, or `viewer`, list users, disable users, reset tenant-user passwords, and inspect recent admin audit events. Disabling a tenant disables all of its users and invalidates their existing tokens.
 - User records carry a `tenant_id`; password hashes use the configured Argon2-backed password hasher.
 - User creation and disable actions are written to a local audit table.
-- Tokens issued by the current login flow carry role and tenant claims; HTTP and WebSocket authorization re-check the active identity so disabling a tenant user or changing their role invalidates those tokens.
+- Tokens issued by the current login flow carry role, tenant and token-version claims; HTTP and WebSocket authorization re-check the active identity so disabling a user or tenant, resetting a password, or changing a role invalidates existing tokens.
 - Tenant admins do not receive the global `admin` or `super_admin` scopes.
 - A tenant user cannot create users or disable a platform Super Admin.
 - User administration is disabled on Vercel because local `/tmp` storage is ephemeral.
