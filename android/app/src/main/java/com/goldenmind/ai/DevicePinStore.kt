@@ -29,6 +29,9 @@ class DevicePinStore(context: Context) {
 
     fun savePin(pin: String) {
         require(pin.matches(Regex("[0-9]{5}"))) { "PIN must contain exactly five digits" }
+        require(pin !in setOf("00000", "11111", "22222", "33333", "44444", "55555", "66666", "77777", "88888", "99999", "12345", "54321")) {
+            "Choose a less predictable five-digit PIN"
+        }
         val verifier = hmac(pin)
         prefs.edit()
             .putString("pin_hmac", Base64.encodeToString(verifier, Base64.NO_WRAP))
