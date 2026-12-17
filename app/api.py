@@ -223,12 +223,12 @@ async def protected_ping(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/accounts")
-async def list_accounts(_: dict = Depends(require_scope("read"))):
+async def list_accounts(_: dict = Depends(require_scope("admin"))):
     return {"accounts": accounts.list_accounts()}
 
 
 @app.get("/accounts/{account_id}/state")
-async def account_state(account_id: str, _: dict = Depends(require_scope("read"))):
+async def account_state(account_id: str, _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
@@ -254,7 +254,7 @@ async def account_state(account_id: str, _: dict = Depends(require_scope("read")
 
 
 @app.get("/market")
-async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"))):
+async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -273,7 +273,7 @@ async def market(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"
     }
 
 @app.get("/market-intelligence")
-async def market_intelligence(_: dict = Depends(require_scope("read"))):
+async def market_intelligence(_: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -302,7 +302,7 @@ async def market_intelligence(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/portfolio")
-async def portfolio(_: dict = Depends(require_scope("read"))):
+async def portfolio(_: dict = Depends(require_scope("admin"))):
     state = portfolio_state.get(settings.binance_account_id)
     if state is None:
         raise HTTPException(status_code=503, detail="Portfolio state unavailable")
@@ -315,7 +315,7 @@ async def portfolio(_: dict = Depends(require_scope("read"))):
     }
 
 @app.get("/risk/snapshot")
-async def risk_snapshot(_: dict = Depends(require_scope("read"))):
+async def risk_snapshot(_: dict = Depends(require_scope("admin"))):
     state = portfolio_state.get(settings.binance_account_id)
     if state is None or not state.confirmed:
         raise HTTPException(status_code=503, detail="Reconciled portfolio state unavailable")
@@ -340,7 +340,7 @@ async def risk_snapshot(_: dict = Depends(require_scope("read"))):
     }
 
 @app.get("/orders/pending")
-async def orders_pending(_: dict = Depends(require_scope("read"))):
+async def orders_pending(_: dict = Depends(require_scope("admin"))):
     account_id = settings.binance_account_id
     managed = accounts.accounts.get(account_id)
     if managed is None:
@@ -365,7 +365,7 @@ async def orders_pending(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/orders/history")
-async def orders_history(_: dict = Depends(require_scope("read"))):
+async def orders_history(_: dict = Depends(require_scope("admin"))):
     lifecycle = order_router.lifecycle
     return {"orders": [
         {
@@ -386,7 +386,7 @@ async def orders_history(_: dict = Depends(require_scope("read"))):
 
 
 @app.get("/strategy/signal")
-async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("read"))):
+async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     if managed is None:
         raise HTTPException(status_code=404, detail="Binance account is not registered")
@@ -417,7 +417,7 @@ async def strategy_signal(symbol: str = "BTCUSDT", _: dict = Depends(require_sco
     }
 
 @app.get("/risk")
-async def risk(_: dict = Depends(require_scope("read"))):
+async def risk(_: dict = Depends(require_scope("admin"))):
     return {
         "max_risk_per_trade_pct": risk_engine.max_risk_per_trade_pct,
         "max_daily_loss_pct": risk_engine.max_daily_loss_pct,
@@ -430,7 +430,7 @@ async def risk(_: dict = Depends(require_scope("read"))):
 
 
 @app.post("/orders/test")
-async def test_order(payload: OrderIn, _: dict = Depends(require_scope("trade"))):
+async def test_order(payload: OrderIn, _: dict = Depends(require_scope("admin"))):
     from .order_models import OrderRequest, OrderSide, OrderType
     try:
         side = OrderSide(payload.side.upper())
@@ -444,8 +444,13 @@ async def test_order(payload: OrderIn, _: dict = Depends(require_scope("trade"))
             limit_price=payload.limit_price,
             metadata=payload.metadata,
         )
-        account_id = payload.metadata.get("account_id") or settings.binance_account_id
-        managed = accounts.accounts.get(str(account_id))
+        # Until per-user account ownership is implemented, keep execution single-account and admin-only.
+        # Never trust an API client to select another global broker account.
+        requested_account_id = payload.metadata.get("account_id")
+        if requested_account_id and str(requested_account_id) != settings.binance_account_id:
+            raise HTTPException(status_code=403, detail="Account is not available to this API session")
+        account_id = settings.binance_account_id
+        managed = accounts.accounts.get(account_id)
         if managed is not None and managed.adapter.account.mode.upper() == "LIVE":
             raise HTTPException(
                 status_code=403,
@@ -466,7 +471,7 @@ async def events_socket(websocket: WebSocket):
             return
         from .auth import decode_access_token
         claims = decode_access_token(token)
-        if "read" not in claims.get("scopes", []):
+        if "admin" not in claims.get("scopes", []):
             await websocket.close(code=4403)
             return
     except Exception:
@@ -486,7 +491,7 @@ async def events_socket(websocket: WebSocket):
         event_bus.unsubscribe(queue)
 
 @app.get("/bot/status")
-async def bot_status(_: dict = Depends(require_scope("read"))):
+async def bot_status(_: dict = Depends(require_scope("admin"))):
     managed = accounts.accounts.get(settings.binance_account_id)
     state = portfolio_state.get(settings.binance_account_id)
     return {
