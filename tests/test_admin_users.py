@@ -98,3 +98,27 @@ def test_tenant_admin_cannot_manage_platform_users(monkeypatch, tmp_path):
         },
     )
     assert response.status_code == 403
+
+def test_disabling_user_invalidates_existing_access_token(monkeypatch, tmp_path):
+    import app.auth as auth
+
+    store = UserStore(str(tmp_path / "users.db"))
+    store.create_user(
+        "revoked-trader",
+        "a-very-long-password-123",
+        "trader",
+        tenant_id="tenant-r",
+    )
+    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    token = create_access_token(
+        "revoked-trader",
+        ["read", "trade"],
+        role="trader",
+        tenant_id="tenant-r",
+    )
+    client = TestClient(api.app)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.get("/protected/ping", headers=headers).status_code == 200
+    assert store.disable_user("revoked-trader", actor="platform-root") is True
+    assert client.get("/protected/ping", headers=headers).status_code == 401
