@@ -80,6 +80,10 @@ To prepare a dedicated always-on host:
 
 This repository does not provision a VPS, configure DNS/TLS, or deploy itself. Those steps require the user's hosting account, server address and domain. Vercel/serverless hosting is not a supported always-on trading-worker host.
 
+### Android device PIN
+
+After the first successful server login, Android asks the user to create a five-digit device-local quick-unlock PIN. The PIN verifier is an HMAC protected by a non-exportable Android Keystore key; five failed attempts trigger a temporary lockout. Trivial sequences are rejected. The PIN is not sent to the API and cannot replace the server username/password. If the PIN is forgotten, the user must re-authenticate with the full server password and set a new PIN.
+
 ### Platform user administration
 
 The environment-configured bootstrap identity is the platform `super_admin`. It can manage tenant users using:
