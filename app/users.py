@@ -315,9 +315,14 @@ def _postgres_store(dsn: str):
     return PostgresUserStore(dsn)
 
 
+@lru_cache(maxsize=4)
+def _sqlite_store(path: str):
+    return UserStore(path)
+
+
 def get_user_store():
     """Select durable PostgreSQL when DATABASE_URL is configured, else local SQLite."""
     dsn = os.getenv("DATABASE_URL", "").strip()
     if dsn:
         return _postgres_store(dsn)
-    return UserStore()
+    return _sqlite_store(data_path("golden_mind_users.db"))
