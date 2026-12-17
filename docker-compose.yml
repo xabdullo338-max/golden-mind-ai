@@ -1,7 +1,30 @@
 services:
   golden-mind-ai:
     build: .
+    init: true
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      # Local-only by default: do not expose the trading API to the LAN.
+      - "127.0.0.1:8000:8000"
     environment:
       TRADING_MODE: PAPER
+      RUN_TRADING_WORKER: "false"
+      GMAI_DATA_DIR: /app/data
+      GMAI_JWT_SECRET: ${GMAI_JWT_SECRET:?Set GMAI_JWT_SECRET to a random value of at least 32 bytes}
+      GMAI_ADMIN_USERNAME: ${GMAI_ADMIN_USERNAME:?Set GMAI_ADMIN_USERNAME in .env}
+      GMAI_ADMIN_PASSWORD: ${GMAI_ADMIN_PASSWORD:?Set a strong GMAI_ADMIN_PASSWORD in .env}
+    volumes:
+      - golden-mind-ai-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  golden-mind-ai-data:
