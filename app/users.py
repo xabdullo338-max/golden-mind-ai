@@ -38,6 +38,12 @@ class UserStore:
                 db.execute("ALTER TABLE users ADD COLUMN tenant_id TEXT")
             if "token_version" not in columns:
                 db.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+            db.execute("""CREATE TABLE IF NOT EXISTS tenants (
+                tenant_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TEXT NOT NULL
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS user_audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 actor TEXT NOT NULL,
@@ -80,6 +86,61 @@ class UserStore:
             (username, password_hash.hash(password), "super_admin"),
         )
 
+    def create_tenant(self, tenant_id: str, name: str, actor: str) -> None:
+        tenant = tenant_id.strip().lower()
+        label = name.strip()
+        if not tenant or len(tenant) > 64 or not tenant[0].isalnum() or any(
+            ch not in "abcdefghijklmnopqrstuvwxyz0123456789-_" for ch in tenant
+        ):
+            raise ValueError("tenant_id must be a lowercase slug of 1-64 characters")
+        if not label or len(label) > 120:
+            raise ValueError("tenant name must contain 1-120 characters")
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.path) as db:
+            db.execute(
+                "INSERT INTO tenants(tenant_id,name,status,created_at) VALUES(?,?,?,?)",
+                (tenant, label, "active", now),
+            )
+            db.execute(
+                "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
+                (actor, "tenant.created", tenant, tenant, now),
+            )
+            db.commit()
+
+    def list_tenants(self) -> list[dict]:
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT tenant_id,name,status,created_at FROM tenants ORDER BY tenant_id"
+            ).fetchall()
+        return [
+            {"tenant_id": row[0], "name": row[1], "status": row[2], "created_at": row[3]}
+            for row in rows
+        ]
+
+    def disable_tenant(self, tenant_id: str, actor: str) -> bool:
+        tenant = tenant_id.strip().lower()
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT status FROM tenants WHERE tenant_id=?",
+                (tenant,),
+            ).fetchone()
+            if row is None:
+                return False
+            if row[0] == "disabled":
+                return True
+            db.execute("UPDATE tenants SET status='disabled' WHERE tenant_id=?", (tenant,))
+            db.execute(
+                "UPDATE users SET disabled=1, token_version=token_version+1 WHERE tenant_id=?",
+                (tenant,),
+            )
+            db.execute(
+                "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
+                (actor, "tenant.disabled", tenant, tenant, now),
+            )
+            db.commit()
+        return True
+
     def create_user(
         self,
         username: str,
@@ -100,6 +161,12 @@ class UserStore:
         if not tenant or len(tenant) > 100:
             raise ValueError("tenant_id is required and must contain at most 100 characters")
         with sqlite3.connect(self.path) as db:
+            tenant_row = db.execute(
+                "SELECT status FROM tenants WHERE tenant_id=?",
+                (tenant,),
+            ).fetchone()
+            if tenant_row is None or tenant_row[0] != "active":
+                raise ValueError("tenant does not exist or is disabled")
             db.execute(
                 "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,?)",
                 (normalized, password_hash.hash(password), normalized_role, tenant),
