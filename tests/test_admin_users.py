@@ -252,3 +252,10 @@ def test_vercel_uses_postgres_user_store_for_tenant_login(monkeypatch, tmp_path)
         headers={"Authorization": f"Bearer {token}"},
     )
     assert response.status_code == 200
+
+def test_super_admin_console_is_served_by_backend():
+    client = TestClient(api.app)
+    response = client.get("/admin")
+    assert response.status_code == 200
+    assert "GOLDEN MIND AI" in response.text
+    assert "Tenantlar" in response.text
