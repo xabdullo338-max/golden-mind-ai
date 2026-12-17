@@ -151,3 +151,32 @@ def test_bootstrap_identity_change_demotes_old_super_admin(tmp_path, monkeypatch
     second = UserStore(path)
     assert second.get_user("first-root")["role"] == "viewer"
     assert second.get_user("second-root")["role"] == "super_admin"
+
+def test_password_reset_invalidates_existing_access_token(monkeypatch, tmp_path):
+    import app.auth as auth
+
+    store = UserStore(str(tmp_path / "users.db"))
+    store.create_user(
+        "password-reset-user",
+        "original-long-password-123",
+        "trader",
+        tenant_id="tenant-p",
+    )
+    monkeypatch.setattr(auth, "UserStore", lambda: store)
+    token = create_access_token(
+        "password-reset-user",
+        ["read", "trade"],
+        role="trader",
+        tenant_id="tenant-p",
+        token_version=0,
+    )
+    client = TestClient(api.app)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.get("/protected/ping", headers=headers).status_code == 200
+    assert store.reset_password(
+        "password-reset-user",
+        "replacement-long-password-456",
+        actor="platform-root",
+    ) is True
+    assert client.get("/protected/ping", headers=headers).status_code == 401
