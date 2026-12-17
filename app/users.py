@@ -3,14 +3,24 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from datetime import datetime, timezone
+
 from pwdlib import PasswordHash
 
 from .storage import data_path
 
 password_hash = PasswordHash.recommended()
+ALLOWED_TENANT_ROLES = {"tenant_admin", "trader", "viewer"}
 
 
 class UserStore:
+    """Local user directory.
+
+    SQLite is suitable only for the single-host desktop/single-process phase.
+    Production multi-instance deployments must replace this store with
+    PostgreSQL before onboarding external tenants.
+    """
+
     def __init__(self, path: str | None = None):
         self.path = Path(path or data_path("golden_mind_users.db"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -19,7 +29,19 @@ class UserStore:
                 username TEXT PRIMARY KEY,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL,
-                disabled INTEGER NOT NULL DEFAULT 0
+                disabled INTEGER NOT NULL DEFAULT 0,
+                tenant_id TEXT
+            )""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+            if "tenant_id" not in columns:
+                db.execute("ALTER TABLE users ADD COLUMN tenant_id TEXT")
+            db.execute("""CREATE TABLE IF NOT EXISTS user_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target_username TEXT NOT NULL,
+                tenant_id TEXT,
+                created_at TEXT NOT NULL
             )""")
             self._bootstrap_admin(db)
             db.commit()
@@ -34,28 +56,90 @@ class UserStore:
             (username,),
         ).fetchone()
         if existing:
+            # Only the account explicitly configured as the deployment
+            # bootstrap identity is promoted to platform Super Admin.
+            db.execute(
+                "UPDATE users SET role='super_admin', tenant_id=NULL, disabled=0 WHERE username=?",
+                (username,),
+            )
             return
         db.execute(
-            "INSERT INTO users(username,password_hash,role,disabled) VALUES(?,?,?,0)",
-            (username, password_hash.hash(password), "admin"),
+            "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,NULL)",
+            (username, password_hash.hash(password), "super_admin"),
         )
 
-    def create_user(self, username: str, password: str, role: str = "viewer") -> None:
-        if not username.strip() or len(password) < 8:
-            raise ValueError("username required and password must be at least 8 characters")
+    def create_user(
+        self,
+        username: str,
+        password: str,
+        role: str = "viewer",
+        tenant_id: str | None = None,
+        actor: str = "system",
+    ) -> None:
+        normalized = username.strip()
+        normalized_role = role.strip().lower()
+        if not normalized or len(normalized) > 80:
+            raise ValueError("username must contain 1-80 characters")
+        if len(password) < 12:
+            raise ValueError("password must be at least 12 characters")
+        if normalized_role not in ALLOWED_TENANT_ROLES:
+            raise ValueError("role must be tenant_admin, trader, or viewer")
+        tenant = (tenant_id or "").strip()
+        if not tenant or len(tenant) > 100:
+            raise ValueError("tenant_id is required and must contain at most 100 characters")
         with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO users(username,password_hash,role) VALUES(?,?,?)",
-                       (username.strip(), password_hash.hash(password), role))
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,disabled,tenant_id) VALUES(?,?,?,0,?)",
+                (normalized, password_hash.hash(password), normalized_role, tenant),
+            )
+            db.execute(
+                "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
+                (actor, "user.created", normalized, tenant, datetime.now(timezone.utc).isoformat()),
+            )
             db.commit()
+
+    def list_users(self) -> list[dict]:
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT username,role,disabled,tenant_id FROM users ORDER BY username"
+            ).fetchall()
+        return [
+            {"username": row[0], "role": row[1], "disabled": bool(row[2]), "tenant_id": row[3]}
+            for row in rows
+        ]
+
+    def disable_user(self, username: str, actor: str) -> bool:
+        normalized = username.strip()
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT role,tenant_id FROM users WHERE username=?",
+                (normalized,),
+            ).fetchone()
+            if row is None:
+                return False
+            if row[0] == "super_admin":
+                raise ValueError("platform Super Admin cannot be disabled through tenant user management")
+            db.execute("UPDATE users SET disabled=1 WHERE username=?", (normalized,))
+            db.execute(
+                "INSERT INTO user_audit(actor,action,target_username,tenant_id,created_at) VALUES(?,?,?,?,?)",
+                (actor, "user.disabled", normalized, row[1], datetime.now(timezone.utc).isoformat()),
+            )
+            db.commit()
+        return True
 
     def authenticate(self, username: str, password: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
-                "SELECT username,password_hash,role,disabled FROM users WHERE username=?",
-                (username,)
+                "SELECT username,password_hash,role,disabled,tenant_id FROM users WHERE username=?",
+                (username.strip(),),
             ).fetchone()
         if not row or row[3]:
             return None
         if not password_hash.verify(password, row[1]):
             return None
-        return {"username": row[0], "role": row[2], "disabled": bool(row[3])}
+        return {
+            "username": row[0],
+            "role": row[2],
+            "disabled": bool(row[3]),
+            "tenant_id": row[4],
+        }
