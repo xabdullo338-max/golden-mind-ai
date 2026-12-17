@@ -302,3 +302,24 @@ def test_bootstrap_password_rotation_revokes_old_super_admin_tokens(tmp_path, mo
     client = TestClient(api.app)
     response = client.get("/protected/ping", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
+
+def test_emergency_stop_disarms_strategy_and_reset_never_auto_resumes(monkeypatch):
+    from types import SimpleNamespace
+
+    runner = SimpleNamespace(enabled=True)
+    monkeypatch.setattr(api, "strategy_runner", runner)
+    client = TestClient(api.app)
+    headers = _headers(["read", "trade", "admin", "super_admin"])
+
+    blocked_reset = client.post("/kill-switch/reset", headers=headers, json={})
+    assert blocked_reset.status_code == 409
+    assert runner.enabled is True
+
+    stopped = client.post("/kill-switch/stop", headers=headers, json={})
+    assert stopped.status_code == 200
+    assert runner.enabled is False
+
+    reset = client.post("/kill-switch/reset", headers=headers, json={})
+    assert reset.status_code == 200
+    assert runner.enabled is False
+    assert reset.json()["bot_enabled"] is False
