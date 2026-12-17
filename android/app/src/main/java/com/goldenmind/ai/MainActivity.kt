@@ -3,6 +3,9 @@ package com.goldenmind.ai
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -123,6 +126,16 @@ fun GoldenMindApp() {
         )
     }
     var localMode by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, session) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && session && pinStore.isConfigured()) {
+                pinGate = "unlock"
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var health by remember { mutableStateOf<ApiHealth?>(null) }
     var accounts by remember { mutableStateOf<List<AccountInfo>>(emptyList())}
     var market by remember { mutableStateOf<MarketTickInfo?>(null) }
