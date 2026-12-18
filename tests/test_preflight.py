@@ -76,3 +76,32 @@ def test_live_settings_reject_untrusted_api_host():
     )
     with pytest.raises(ValueError, match="official HTTPS Binance Spot API host"):
         settings.validate_binance_runtime()
+
+
+
+def test_testnet_preflight_rejects_non_official_hosts_and_http():
+    for url in (
+        "http://testnet.binance.vision",
+        "https://testnet.binance.vision.attacker.invalid",
+        "https://attacker.invalid/testnet.binance.vision",
+        "https://api.binance.com",
+    ):
+        result = validate_runtime_preflight(
+            Settings(trading_mode="TESTNET", binance_base_url=url)
+        )
+        assert not result.ok
+        assert "TESTNET mode requires the official HTTPS Binance Spot Testnet host" in result.errors
+
+
+def test_testnet_settings_reject_non_official_hosts_and_http():
+    import pytest
+
+    for url in (
+        "http://testnet.binance.vision",
+        "https://testnet.binance.vision.attacker.invalid",
+        "https://attacker.invalid/testnet.binance.vision",
+        "https://api.binance.com",
+    ):
+        settings = Settings(trading_mode="TESTNET", binance_base_url=url)
+        with pytest.raises(ValueError, match="official HTTPS Binance Spot Testnet host"):
+            settings.validate_binance_runtime()
