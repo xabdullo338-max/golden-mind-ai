@@ -12,7 +12,16 @@ def store(tmp_path, monkeypatch):
     return BrokerAccountStore(path=str(tmp_path / "broker-accounts.db"))
 
 
-def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
+def _active_identity(tmp_path, tenant_id="tenant-a", username="alice"):
+    from app.users import UserStore
+    identities = UserStore(str(tmp_path / (username + "-identity.db")))
+    identities.create_tenant(tenant_id, "Test tenant", actor="test")
+    identities.create_user(username, "long-test-password-123", "trader", tenant_id=tenant_id)
+    return identities
+
+
+def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store, tmp_path):
+    identities = _active_identity(tmp_path)
     created = store.add_account(
         tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
         api_key="alice-api-key", api_secret="alice-api-secret", mode="TESTNET",
@@ -32,7 +41,8 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="bob"
     ) is None
     credentials = store.get_credentials(
-        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice",
+        identity_store=identities,
     )
     assert credentials["api_key"] == "alice-api-key"
     assert credentials["api_secret"] == "alice-api-secret"
@@ -40,6 +50,7 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
 
 
 def test_legacy_connected_state_is_migrated_to_stored(tmp_path, monkeypatch):
+    identities = _active_identity(tmp_path)
     key = Fernet.generate_key()
     monkeypatch.setenv("GMAI_SECRET_KEY", key.decode())
     path = tmp_path / "legacy-broker-accounts.db"
@@ -69,7 +80,8 @@ def test_legacy_connected_state_is_migrated_to_stored(tmp_path, monkeypatch):
     listed = migrated.list_accounts(tenant_id="tenant-a", owner_username="alice")
     assert listed[0]["status"] == "stored"
     credentials = migrated.get_credentials(
-        account_ref="legacy-ref", tenant_id="tenant-a", owner_username="alice"
+        account_ref="legacy-ref", tenant_id="tenant-a", owner_username="alice",
+        identity_store=identities,
     )
     assert credentials["api_key"] == "legacy-key"
 
@@ -90,7 +102,8 @@ def test_live_mode_is_rejected_even_if_requested(store):
         )
 
 
-def test_revoked_account_cannot_be_loaded_or_revoked_twice(store):
+def test_revoked_account_cannot_be_loaded_or_revoked_twice(store, tmp_path):
+    identities = _active_identity(tmp_path)
     created = store.add_account(
         tenant_id="tenant-a", owner_username="alice", broker="IBKR",
         api_key="key", api_secret=None, mode="PAPER",
