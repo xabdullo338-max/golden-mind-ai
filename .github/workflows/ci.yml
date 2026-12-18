@@ -52,4 +52,4 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
-      - run: python -m pytest -q tests/test_postgres_users.py
+      - run: python -m pytest -q tests/test_postgres_users.py tests/test_postgres_broker_accounts.py
