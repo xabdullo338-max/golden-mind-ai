@@ -121,6 +121,15 @@ def test_revoked_account_cannot_be_loaded_or_revoked_twice(store, tmp_path):
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
     )
 
+    events = store.list_audit(tenant_id="tenant-a", owner_username="alice")
+    assert [event["action"] for event in events] == [
+        "account.revoked_locally", "account.stored"
+    ]
+    assert all(event["account_ref"] == created["account_ref"] for event in events)
+    assert all("api_key" not in event and "api_secret" not in event for event in events)
+    assert store.list_audit(tenant_id="tenant-b", owner_username="alice") == []
+    assert len(store.list_audit(tenant_id="tenant-a", owner_username="alice", limit=1)) == 1
+
 
 
 def test_disabled_user_or_tenant_cannot_load_credentials(store, tmp_path):
@@ -199,10 +208,19 @@ def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
 
     assert client.get("/my/broker-accounts", headers=alice).json()["accounts"][0]["account_ref"] == account_ref
     assert client.get("/my/broker-accounts", headers=bob).json()["accounts"] == []
+    audit = client.get("/my/broker-accounts/audit", headers=alice)
+    assert audit.status_code == 200
+    assert [event["action"] for event in audit.json()["events"]] == ["account.stored"]
+    assert client.get("/my/broker-accounts/audit", headers=bob).json()["events"] == []
     assert client.delete(f"/my/broker-accounts/{account_ref}", headers=bob).status_code == 404
     revoked = client.delete(f"/my/broker-accounts/{account_ref}", headers=alice)
     assert revoked.status_code == 200
     assert revoked.json()["status"] == "revoked_locally"
+    audit_after_revoke = client.get("/my/broker-accounts/audit", headers=alice).json()["events"]
+    assert [event["action"] for event in audit_after_revoke] == [
+        "account.revoked_locally", "account.stored"
+    ]
+    assert all("api_key" not in event and "api_secret" not in event for event in audit_after_revoke)
 
 
 def test_api_rejects_binance_account_without_secret(monkeypatch, tmp_path):
