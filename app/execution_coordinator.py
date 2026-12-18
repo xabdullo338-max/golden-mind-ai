@@ -100,28 +100,36 @@ class ExecutionCoordinator:
         if applied != update:
             return applied
 
-        delta = self.execution_ledger.delta(
+        saved = self.journal.get_order(applied.client_order_id, applied.account_id, applied.broker) or {}
+        side = str(saved.get("side") or applied.side or "").upper()
+        is_fill = applied.status in {OrderStatus.FILLED, OrderStatus.PARTIALLY_FILLED}
+        has_fill_price = applied.last_fill_price is not None or applied.average_price is not None
+
+        # Do not advance the durable cumulative-execution watermark when a
+        # position-changing fill has no usable price yet. Binance can deliver
+        # status/quantity before its final price fields; a later enrichment
+        # event must still produce the missing position delta.
+        defer_ledger = bool(
+            self.positions
+            and side in {"BUY", "SELL"}
+            and is_fill
+            and applied.executed_quantity > 0
+            and not has_fill_price
+        )
+        delta = 0.0 if defer_ledger else self.execution_ledger.delta(
             applied.client_order_id,
             applied.executed_quantity,
             account_id=applied.account_id,
             broker=applied.broker,
         )
 
-        if (self.positions and delta > 0 and
-                applied.status in {OrderStatus.FILLED, OrderStatus.PARTIALLY_FILLED} and
-                applied.average_price is not None):
-            saved = self.journal.get_order(applied.client_order_id, applied.account_id, applied.broker) or {}
-            side = str(saved.get("side") or applied.side or "").upper()
-            if side in {"BUY", "SELL"}:
-                fill_price = applied.last_fill_price or applied.average_price
-                # The execution ledger is authoritative for the new cumulative delta.
-                # Binance also provides the last-fill quantity/price, which is more
-                # accurate than applying the cumulative average price to the delta.
-                if fill_price is not None:
-                    self.positions.apply_fill(applied.account_id, applied.symbol, side,
-                                               delta, fill_price)
+        if self.positions and delta > 0 and is_fill and side in {"BUY", "SELL"}:
+            fill_price = applied.last_fill_price or applied.average_price
+            if fill_price is not None:
+                self.positions.apply_fill(
+                    applied.account_id, applied.symbol, side, delta, fill_price
+                )
 
-        saved = self.journal.get_order(applied.client_order_id, applied.account_id, applied.broker) or {}
         self.journal.upsert_order(JournalOrder(
             client_order_id=applied.client_order_id,
             account_id=applied.account_id,
