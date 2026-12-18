@@ -120,6 +120,31 @@ def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
     assert client.delete(f"/my/broker-accounts/{account_ref}", headers=alice).status_code == 200
 
 
+def test_api_rejects_binance_account_without_secret(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import app.api as api
+    import app.auth as auth
+    from app.users import UserStore
+
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    identities = UserStore(str(tmp_path / "identities.db"))
+    identities.create_tenant("tenant-a", "Tenant A", actor="root")
+    identities.create_user("trader-a", "trader-long-password-123", "trader", tenant_id="tenant-a")
+    monkeypatch.setattr(auth, "get_user_store", lambda: identities)
+    account_store = BrokerAccountStore(path=str(tmp_path / "broker-accounts.db"))
+    monkeypatch.setattr(api, "_broker_account_store", lambda: account_store)
+
+    client = TestClient(api.app)
+    trader = {"Authorization": f"Bearer {_tenant_token('trader-a', 'trader')}"}
+    response = client.post(
+        "/my/broker-accounts", headers=trader,
+        json={"broker": "BINANCE", "api_key": "key", "mode": "TESTNET"},
+    )
+    assert response.status_code == 422
+    assert "BINANCE accounts require both API key and API secret" in response.json()["detail"]
+    assert account_store.list_accounts(tenant_id="tenant-a", owner_username="trader-a") == []
+
+
 def test_api_rejects_live_mode_and_viewer_cannot_add_account(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     import app.api as api
