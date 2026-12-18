@@ -132,6 +132,25 @@ class BrokerRecovery:
                         False,
                         reason,
                     )
+
+            # Position hydration above replaces in-memory positions with
+            # broker-authoritative quantities. Align every recovered order's
+            # durable execution watermark with those already-reflected fills,
+            # including fills whose price arrived late or was unavailable.
+            if self.lifecycle is not None and self.execution_coordinator is not None:
+                ledger = getattr(self.execution_coordinator, "execution_ledger", None)
+                if ledger is not None:
+                    for recovered_order in self.lifecycle.snapshot():
+                        if (
+                            recovered_order.account_id == account_id
+                            and recovered_order.broker.upper() == adapter.account.broker.upper()
+                        ):
+                            ledger.synchronize(
+                                recovered_order.client_order_id,
+                                recovered_order.executed_quantity,
+                                account_id=account_id,
+                                broker=adapter.account.broker,
+                            )
             # PAPER is an in-process simulation and does not have a broker-
             # authoritative OCO order-list to reconcile. Do not apply the
             # TESTNET/LIVE protective-OCO invariant to simulated positions.
