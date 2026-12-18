@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from .account_manager import AccountManager
 from .broker_accounts import BrokerAccountStore
-from .tenant_runtime import TenantRuntimeRegistry
+from .tenant_runtime import TenantRiskConfig, TenantRuntimeRegistry
 from .auth import authenticate, create_access_token, current_user, require_scope, role_scopes
 from .config import Settings
 from .daily_risk_state import DailyRiskStateStore
@@ -212,6 +212,19 @@ class BrokerAccountCreateIn(BaseModel):
     api_key: str = Field(min_length=1, max_length=4096)
     api_secret: str | None = Field(default=None, max_length=4096)
     mode: str = Field(default="PAPER", pattern="^(PAPER|paper|TESTNET|testnet|DEMO|demo)$")
+
+
+class BrokerRiskProfileIn(BaseModel):
+    risk_per_trade_pct: float = Field(gt=0, le=0.25)
+    max_position_pct: float = Field(gt=0, le=25.0)
+    daily_loss_limit_pct: float = Field(gt=0, le=1.5)
+    max_total_exposure_pct: float = Field(gt=0, le=50.0)
+    max_open_positions: int = Field(ge=1, le=3)
+    max_consecutive_losses: int = Field(ge=1, le=4)
+    max_trades_per_hour: int = Field(ge=1, le=100)
+
+    class Config:
+        extra = "forbid"
 
 
 class OrderIn(BaseModel):
@@ -448,9 +461,13 @@ async def my_broker_accounts(user: dict = Depends(require_scope("read"))):
 @app.get("/my/broker-accounts/runtime-status")
 async def my_broker_runtime_status(user: dict = Depends(require_scope("read"))):
     tenant_id, username = _require_personal_broker_access(user)
-    stored_accounts = _broker_account_store().list_accounts(
-        tenant_id=tenant_id, owner_username=username
-    )
+    store = _broker_account_store()
+    stored_accounts = store.list_accounts(tenant_id=tenant_id, owner_username=username)
+    for account in stored_accounts:
+        profile = store.get_risk_profile(
+            account_ref=account["account_ref"], tenant_id=tenant_id, owner_username=username
+        )
+        account["risk_config"] = profile or TenantRiskConfig().__dict__
     try:
         runtimes = await tenant_runtime_registry.sync_owned_accounts(
             stored_accounts, tenant_id=tenant_id, owner_username=username
@@ -480,13 +497,98 @@ async def add_my_broker_account(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Credential encryption is not configured") from exc
     try:
+        default_risk = TenantRiskConfig()
+        saved_risk = _broker_account_store().save_risk_profile(
+            account_ref=account["account_ref"], tenant_id=tenant_id,
+            owner_username=username, config=default_risk,
+        )
+        if saved_risk is None:
+            raise RuntimeError("new broker account risk profile could not be persisted")
         tenant_runtime_registry.ensure_registered(
             account_ref=account["account_ref"], tenant_id=tenant_id,
             owner_username=username, broker=account["broker"], mode=account["mode"],
+            risk_config=default_risk,
         )
     except (PermissionError, RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail="Broker account was stored but runtime registration failed closed") from exc
     return account
+
+
+@app.get("/my/broker-accounts/{account_ref}/risk")
+async def get_my_broker_account_risk(
+    account_ref: str,
+    user: dict = Depends(require_scope("read")),
+):
+    tenant_id, username = _require_personal_broker_access(user)
+    store = _broker_account_store()
+    owned = next((item for item in store.list_accounts(
+        tenant_id=tenant_id, owner_username=username
+    ) if item["account_ref"] == account_ref and item["status"] == "stored"), None)
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Broker account not found")
+    profile = store.get_risk_profile(
+        account_ref=account_ref, tenant_id=tenant_id, owner_username=username
+    )
+    if profile is None:
+        profile = store.save_risk_profile(
+            account_ref=account_ref, tenant_id=tenant_id,
+            owner_username=username, config=TenantRiskConfig(),
+        )
+    try:
+        tenant_runtime_registry.ensure_registered(
+            account_ref=account_ref, tenant_id=tenant_id, owner_username=username,
+            broker=owned["broker"], mode=owned["mode"],
+            risk_config=TenantRiskConfig(**profile),
+        )
+    except (PermissionError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="Runtime risk profile needs reconciliation") from exc
+    return {"account_ref": account_ref, "risk_profile": profile}
+
+
+@app.put("/my/broker-accounts/{account_ref}/risk")
+async def update_my_broker_account_risk(
+    account_ref: str,
+    payload: BrokerRiskProfileIn,
+    user: dict = Depends(require_scope("read")),
+):
+    tenant_id, username = _require_personal_broker_access(user, write=True)
+    store = _broker_account_store()
+    owned = next((item for item in store.list_accounts(
+        tenant_id=tenant_id, owner_username=username
+    ) if item["account_ref"] == account_ref and item["status"] == "stored"), None)
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Broker account not found")
+    try:
+        new_profile = TenantRiskConfig(**payload.dict())
+        previous = store.get_risk_profile(
+            account_ref=account_ref, tenant_id=tenant_id, owner_username=username
+        ) or TenantRiskConfig().__dict__
+        tenant_runtime_registry.ensure_registered(
+            account_ref=account_ref, tenant_id=tenant_id, owner_username=username,
+            broker=owned["broker"], mode=owned["mode"],
+            risk_config=TenantRiskConfig(**previous),
+        )
+        tenant_runtime_registry.configure_risk(
+            account_ref, tenant_id=tenant_id, owner_username=username,
+            risk_config=new_profile,
+        )
+        saved = store.save_risk_profile(
+            account_ref=account_ref, tenant_id=tenant_id,
+            owner_username=username, config=new_profile,
+        )
+        if saved is None:
+            tenant_runtime_registry.configure_risk(
+                account_ref, tenant_id=tenant_id, owner_username=username,
+                risk_config=TenantRiskConfig(**previous),
+            )
+            raise HTTPException(status_code=404, detail="Broker account not found")
+    except HTTPException:
+        raise
+    except (PermissionError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (sqlite3.Error, psycopg.Error, OSError) as exc:
+        raise HTTPException(status_code=503, detail="Risk profile storage is unavailable") from exc
+    return {"account_ref": account_ref, "risk_profile": saved}
 
 
 @app.delete("/my/broker-accounts/{account_ref}")
