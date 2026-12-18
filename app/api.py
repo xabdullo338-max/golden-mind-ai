@@ -12,7 +12,8 @@ from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
 
 from .account_manager import AccountManager
-from .auth import authenticate, create_access_token, require_scope, role_scopes
+from .broker_accounts import BrokerAccountStore
+from .auth import authenticate, create_access_token, current_user, require_scope, role_scopes
 from .config import Settings
 from .daily_risk_state import DailyRiskStateStore
 from .event_bus import EventBus
@@ -204,6 +205,13 @@ class PasswordResetIn(BaseModel):
     password: str = Field(min_length=12, max_length=256)
 
 
+class BrokerAccountCreateIn(BaseModel):
+    broker: str = Field(pattern="^(BINANCE|binance|IBKR|ibkr)$")
+    api_key: str = Field(min_length=1, max_length=4096)
+    api_secret: str | None = Field(default=None, max_length=4096)
+    mode: str = Field(default="PAPER", pattern="^(PAPER|paper|TESTNET|testnet|DEMO|demo)$")
+
+
 class OrderIn(BaseModel):
     client_order_id: str = Field(min_length=1)
     symbol: str = Field(min_length=1)
@@ -388,6 +396,74 @@ async def admin_audit_events(
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
     return {"events": _persistent_user_store().list_audit(limit)}
 
+
+
+def _broker_account_store() -> BrokerAccountStore:
+    if os.getenv("VERCEL") == "1" and not os.getenv("DATABASE_URL", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Broker account storage requires PostgreSQL; configure DATABASE_URL",
+        )
+    try:
+        return BrokerAccountStore()
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, psycopg.Error) as exc:
+        raise HTTPException(status_code=503, detail="Broker account storage is unavailable") from exc
+
+
+def _require_personal_broker_access(user: dict, *, write: bool = False) -> tuple[str, str]:
+    tenant_id = user.get("tenant_id")
+    username = user.get("sub")
+    if not tenant_id or not username:
+        raise HTTPException(status_code=403, detail="A tenant-scoped user account is required")
+    if write and user.get("role") not in {"tenant_admin", "trader"}:
+        raise HTTPException(status_code=403, detail="Only tenant admins and traders may manage broker accounts")
+    return tenant_id, username
+
+
+@app.get("/my/broker-accounts")
+async def my_broker_accounts(user: dict = Depends(require_scope("read"))):
+    tenant_id, username = _require_personal_broker_access(user)
+    return {
+        "accounts": _broker_account_store().list_accounts(
+            tenant_id=tenant_id, owner_username=username
+        )
+    }
+
+
+@app.post("/my/broker-accounts", status_code=201)
+async def add_my_broker_account(
+    payload: BrokerAccountCreateIn,
+    user: dict = Depends(require_scope("read")),
+):
+    tenant_id, username = _require_personal_broker_access(user, write=True)
+    try:
+        account = _broker_account_store().add_account(
+            tenant_id=tenant_id,
+            owner_username=username,
+            broker=payload.broker,
+            api_key=payload.api_key,
+            api_secret=payload.api_secret,
+            mode=payload.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Credential encryption is not configured") from exc
+    return account
+
+
+@app.delete("/my/broker-accounts/{account_ref}")
+async def revoke_my_broker_account(
+    account_ref: str,
+    user: dict = Depends(require_scope("read")),
+):
+    tenant_id, username = _require_personal_broker_access(user, write=True)
+    revoked = _broker_account_store().delete_account(
+        account_ref=account_ref, tenant_id=tenant_id, owner_username=username
+    )
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Broker account not found")
+    return {"status": "revoked", "account_ref": account_ref}
 
 
 @app.get("/accounts")
