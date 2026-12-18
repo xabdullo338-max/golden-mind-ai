@@ -55,9 +55,13 @@ class Settings(BaseSettings):
                 "scalping_target_trades_per_hour cannot exceed scalping_max_trades_per_hour"
             )
         mode = self.trading_mode.upper()
-        base = self.binance_base_url.rstrip("/").lower()
-        if mode == "TESTNET" and "testnet.binance.vision" not in base:
-            raise ValueError("TESTNET mode requires Binance Spot Testnet base URL")
+        parsed = urlparse(self.binance_base_url)
+        if mode == "TESTNET" and (
+            parsed.scheme != "https" or parsed.hostname != "testnet.binance.vision"
+        ):
+            raise ValueError(
+                "TESTNET mode requires the official HTTPS Binance Spot Testnet host"
+            )
         if mode == "LIVE" and "testnet.binance.vision" in base:
             raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
         if mode == "LIVE":
