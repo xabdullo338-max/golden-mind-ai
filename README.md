@@ -141,3 +141,9 @@ After a broker WebSocket disconnect, the account is marked unconfirmed. Reconcil
 6. Start with a small allocation only after validation.
 
 **Never commit API keys, broker credentials, or secrets.**
+
+### Tenant runtime lifecycle foundation
+
+`app.tenant_runtime.TenantRuntimeRegistry` adds an isolated lifecycle record per stored broker account. Registration starts in `disabled`; each status read, start, stop, and revoke operation is owner- and tenant-checked. Revocation stops an attached runtime before marking the account revoked, and revoked accounts cannot restart. The registry accepts only Binance/IBKR in PAPER/TESTNET/DEMO modes and never stores or returns credentials.
+
+This is deliberately not yet connected to `BrokerAccountStore`, public API endpoints, broker adapters, per-account portfolio/risk services, or the trading worker. Without a trusted server-side runtime factory, start fails closed. No tenant trading is enabled by this foundation; do not interpret a registered runtime slot as a connected broker account.
