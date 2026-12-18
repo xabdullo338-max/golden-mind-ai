@@ -34,6 +34,14 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
     assert credentials["api_secret"] == "alice-api-secret"
 
 
+def test_binance_requires_api_secret(store):
+    with pytest.raises(ValueError, match="BINANCE accounts require both API key and API secret"):
+        store.add_account(
+            tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
+            api_key="key", api_secret=None, mode="TESTNET",
+        )
+
+
 def test_live_mode_is_rejected_even_if_requested(store):
     with pytest.raises(ValueError, match="PAPER, TESTNET, or DEMO"):
         store.add_account(
