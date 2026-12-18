@@ -105,7 +105,7 @@ def test_per_account_risk_profiles_are_isolated():
     )
 
     blocked_a = engine.check(
-        order(), snapshot(account_id="A", daily_loss_pct=0.6), current_price=100.0
+        order(), snapshot(account_id="A", equity=994.0), current_price=100.0
     )
     allowed_b = engine.check(
         order(), snapshot(account_id="B", daily_loss_pct=0.6), current_price=100.0
@@ -142,7 +142,7 @@ def test_per_account_position_and_trade_risk_limits_are_enforced():
     )
     risky = engine.check(
         order(qty=0.1), snapshot(account_id="A"), current_price=100.0,
-        stop_price=98.0,
+        stop_price=80.0,
     )
     assert not oversized.allowed
     assert "position notional" in oversized.reason
