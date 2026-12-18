@@ -18,6 +18,8 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
     listed = store.list_accounts(tenant_id="tenant-a", owner_username="alice")
     assert len(listed) == 1
     assert listed[0]["account_ref"] == created["account_ref"]
+    assert created["status"] == "stored"
+    assert listed[0]["status"] == "stored"
     assert "api_key" not in listed[0]
     assert store.list_accounts(tenant_id="tenant-b", owner_username="alice") == []
     assert store.list_accounts(tenant_id="tenant-a", owner_username="bob") == []
@@ -110,6 +112,7 @@ def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
         json={"broker": "BINANCE", "api_key": "alice-key", "api_secret": "alice-secret", "mode": "TESTNET"},
     )
     assert created.status_code == 201
+    assert created.json()["status"] == "stored"
     account_ref = created.json()["account_ref"]
     assert "api_key" not in created.text
     assert "api_secret" not in created.text
