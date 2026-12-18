@@ -280,3 +280,32 @@ def test_tenant_risk_profile_rejects_boolean_and_non_numeric_values():
     assert TenantRiskConfig().validate_order(
         balance=True, notional=10
     )[0] is False
+
+
+@pytest.mark.asyncio
+async def test_sync_hydrates_persisted_per_account_risk_profiles():
+    from app.tenant_runtime import TenantRiskConfig
+
+    registry = TenantRuntimeRegistry()
+    profile = TenantRiskConfig(
+        risk_per_trade_pct=0.1, max_position_pct=10,
+        daily_loss_limit_pct=0.5, max_total_exposure_pct=20,
+        max_open_positions=1, max_consecutive_losses=2, max_trades_per_hour=20,
+    )
+    snapshots = await registry.sync_owned_accounts(
+        [{
+            "account_ref": "persisted-risk", "status": "stored",
+            "broker": "BINANCE", "mode": "TESTNET",
+            "risk_config": {
+                "risk_per_trade_pct": 0.1, "max_position_pct": 10,
+                "daily_loss_limit_pct": 0.5, "max_total_exposure_pct": 20,
+                "max_open_positions": 1, "max_consecutive_losses": 2,
+                "max_trades_per_hour": 20,
+            },
+        }],
+        tenant_id="tenant-persisted", owner_username="alice",
+    )
+    assert snapshots[0]["risk_config"]["max_total_exposure_pct"] == 20
+    assert registry.snapshot(
+        "persisted-risk", tenant_id="tenant-persisted", owner_username="alice"
+    )["risk_config"] == profile.__dict__
