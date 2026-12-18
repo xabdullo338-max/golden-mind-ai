@@ -69,6 +69,10 @@ class ExecutionLedger:
         )
         db = self._connect()
         try:
+            # Serialize read/modify/write across worker threads and processes.
+            # Without an immediate write lock, two consumers can read the same
+            # watermark and both apply the same execution delta.
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """
                 SELECT cumulative_executed
@@ -192,12 +196,16 @@ class ExecutionLedger:
         broker_key, account_key, _ = self._key(stable, account_id, broker)
         db = self._connect()
         try:
+            # Corrections and duplicate execution notifications may arrive
+            # concurrently; lock before reading the previous execution fact.
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT execution_id, quantity FROM execution_facts "
                 "WHERE broker=? AND account_id=? AND stable_id=?",
                 (broker_key, account_key, stable),
             ).fetchone()
             if row and str(row[0]) == str(execution_id):
+                db.commit()
                 return 0.0, False
             previous = float(row[1]) if row else 0.0
             if row:
