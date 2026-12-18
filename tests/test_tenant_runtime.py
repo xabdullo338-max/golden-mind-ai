@@ -154,3 +154,29 @@ async def test_sync_owned_accounts_registers_stored_and_revokes_revoked():
     )
     assert [item["account_ref"] for item in items] == ["s1"]
     assert items[0]["state"] == RuntimeState.DISABLED.value
+
+
+@pytest.mark.asyncio
+async def test_sync_revoked_account_stops_existing_runtime():
+    created = []
+
+    async def factory(account):
+        runtime = FakeRuntime()
+        created.append(runtime)
+        return runtime
+
+    registry = TenantRuntimeRegistry(factory)
+    registry.register(
+        account_ref="revoked-1", tenant_id="tenant-z", owner_username="zoe",
+        broker="BINANCE", mode="TESTNET",
+    )
+    await registry.start(
+        "revoked-1", tenant_id="tenant-z", owner_username="zoe"
+    )
+    snapshots = await registry.sync_owned_accounts(
+        [{"account_ref": "revoked-1", "status": "revoked",
+          "broker": "BINANCE", "mode": "TESTNET"}],
+        tenant_id="tenant-z", owner_username="zoe",
+    )
+    assert snapshots[0]["state"] == RuntimeState.REVOKED.value
+    assert created[0].stopped == 1
