@@ -35,10 +35,12 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store, tmp_pat
     assert store.list_accounts(tenant_id="tenant-b", owner_username="alice") == []
     assert store.list_accounts(tenant_id="tenant-a", owner_username="bob") == []
     assert store.get_credentials(
-        account_ref=created["account_ref"], tenant_id="tenant-b", owner_username="alice"
+        account_ref=created["account_ref"], tenant_id="tenant-b", owner_username="alice",
+        identity_store=identities,
     ) is None
     assert store.get_credentials(
-        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="bob"
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="bob",
+        identity_store=identities,
     ) is None
     credentials = store.get_credentials(
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice",
@@ -112,11 +114,38 @@ def test_revoked_account_cannot_be_loaded_or_revoked_twice(store, tmp_path):
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
     )
     assert store.get_credentials(
-        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice",
+        identity_store=identities,
     ) is None
     assert not store.delete_account(
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
     )
+
+
+
+def test_disabled_user_or_tenant_cannot_load_credentials(store, tmp_path):
+    identities = _active_identity(tmp_path)
+    created = store.add_account(
+        tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
+        api_key="secret-key", api_secret="secret-value", mode="TESTNET",
+    )
+    assert identities.disable_user("alice", actor="test")
+    assert store.get_credentials(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice",
+        identity_store=identities,
+    ) is None
+
+    identities2 = _active_identity(tmp_path, tenant_id="tenant-b", username="bob")
+    created2 = store.add_account(
+        tenant_id="tenant-b", owner_username="bob", broker="BINANCE",
+        api_key="secret-key-2", api_secret="secret-value-2", mode="TESTNET",
+    )
+    assert identities2.disable_tenant("tenant-b", actor="test")
+    assert store.get_credentials(
+        account_ref=created2["account_ref"], tenant_id="tenant-b", owner_username="bob",
+        identity_store=identities2,
+    ) is None
+
 
 
 def test_missing_encryption_key_fails_closed(tmp_path, monkeypatch):
