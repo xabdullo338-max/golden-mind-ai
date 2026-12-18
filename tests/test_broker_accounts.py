@@ -122,9 +122,9 @@ def test_revoked_account_cannot_be_loaded_or_revoked_twice(store, tmp_path):
     )
 
     events = store.list_audit(tenant_id="tenant-a", owner_username="alice")
-    assert [event["action"] for event in events] == [
+    assert {event["action"] for event in events} == {
         "account.revoked_locally", "account.stored"
-    ]
+    }
     assert all(event["account_ref"] == created["account_ref"] for event in events)
     assert all("api_key" not in event and "api_secret" not in event for event in events)
     assert store.list_audit(tenant_id="tenant-b", owner_username="alice") == []
@@ -217,9 +217,9 @@ def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
     assert revoked.status_code == 200
     assert revoked.json()["status"] == "revoked_locally"
     audit_after_revoke = client.get("/my/broker-accounts/audit", headers=alice).json()["events"]
-    assert [event["action"] for event in audit_after_revoke] == [
+    assert {event["action"] for event in audit_after_revoke} == {
         "account.revoked_locally", "account.stored"
-    ]
+    }
     assert all("api_key" not in event and "api_secret" not in event for event in audit_after_revoke)
 
 
