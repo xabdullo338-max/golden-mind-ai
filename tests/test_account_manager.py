@@ -99,3 +99,15 @@ def test_account_owner_fields_must_be_provided_together():
             FakeAdapter("INVALID-OWNER", "BINANCE"),
             tenant_id="tenant-a",
         )
+
+def test_managed_account_keeps_its_validated_risk_profile():
+    from app.tenant_runtime import TenantRiskConfig
+
+    manager = AccountManager()
+    profile = TenantRiskConfig(max_total_exposure_pct=15.0)
+    manager.register(
+        FakeAdapter("TENANT-RISK", "BINANCE"),
+        tenant_id="tenant-risk", owner_username="alice",
+        risk_config=profile,
+    )
+    assert manager.accounts["TENANT-RISK"].risk_config is profile
