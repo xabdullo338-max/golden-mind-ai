@@ -58,6 +58,18 @@ class BrokerAccountStore:
             )""")
             db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_accounts_owner
                 ON broker_accounts(tenant_id, owner_username, created_at)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS broker_account_audit (
+                event_id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                owner_username TEXT NOT NULL,
+                account_ref TEXT NOT NULL,
+                broker TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                action TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )""")
+            db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_account_audit_owner
+                ON broker_account_audit(tenant_id, owner_username, created_at)""")
             # Older versions used 'connected' although no broker session was tested.
             # Migrate this metadata to the accurate state; do not activate a connection.
             db.execute("UPDATE broker_accounts SET status='stored' WHERE status='connected'")
@@ -112,6 +124,20 @@ class BrokerAccountStore:
                     VALUES(?,?,?,?,?,?,?,?, 'stored')""",
                     (account_ref, tenant, owner, broker_name, account_mode,
                      key_ciphertext, secret_ciphertext, created_at),
+                )
+            audit_values = (str(uuid.uuid4()), tenant, owner, account_ref,
+                            broker_name, account_mode, "account.stored", created_at)
+            if self.dsn:
+                db.execute(
+                    """INSERT INTO broker_account_audit
+                    (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""", audit_values,
+                )
+            else:
+                db.execute(
+                    """INSERT INTO broker_account_audit
+                    (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
+                    VALUES(?,?,?,?,?,?,?,?)""", audit_values,
                 )
         return {
             "account_ref": account_ref, "broker": broker_name,
@@ -204,4 +230,50 @@ class BrokerAccountStore:
                     AND status='stored'""",
                     (account_ref, tenant_id, owner_username),
                 )
-            return cursor.rowcount == 1
+            if cursor.rowcount != 1:
+                return False
+            audit_values = (
+                str(uuid.uuid4()), tenant_id, owner_username, account_ref,
+                "", "", "account.revoked_locally",
+                datetime.now(timezone.utc).isoformat(),
+            )
+            if self.dsn:
+                db.execute(
+                    """INSERT INTO broker_account_audit
+                    (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
+                    SELECT %s,%s,%s,%s,broker,mode,%s,%s FROM broker_accounts
+                    WHERE account_ref=%s AND tenant_id=%s AND owner_username=%s""",
+                    (audit_values[0], tenant_id, owner_username, account_ref,
+                     audit_values[6], audit_values[7], account_ref, tenant_id, owner_username),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO broker_account_audit
+                    (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
+                    SELECT ?,?,?,?,broker,mode,?,?,?,? FROM broker_accounts
+                    WHERE account_ref=? AND tenant_id=? AND owner_username=?""",
+                    (audit_values[0], tenant_id, owner_username, account_ref,
+                     audit_values[6], audit_values[7], account_ref, tenant_id, owner_username),
+                )
+            return True
+
+    def list_audit(self, *, tenant_id: str, owner_username: str, limit: int = 100) -> list[dict]:
+        """Return owner-scoped metadata events; never include credential material."""
+        tenant, owner = tenant_id.strip(), owner_username.strip()
+        bounded_limit = max(1, min(int(limit), 200))
+        with self._connect() as db:
+            if self.dsn:
+                rows = db.execute(
+                    """SELECT account_ref,broker,mode,action,created_at
+                    FROM broker_account_audit WHERE tenant_id=%s AND owner_username=%s
+                    ORDER BY created_at DESC,event_id DESC LIMIT %s""",
+                    (tenant, owner, bounded_limit),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    """SELECT account_ref,broker,mode,action,created_at
+                    FROM broker_account_audit WHERE tenant_id=? AND owner_username=?
+                    ORDER BY created_at DESC,event_id DESC LIMIT ?""",
+                    (tenant, owner, bounded_limit),
+                ).fetchall()
+        return [dict(row) for row in rows]
