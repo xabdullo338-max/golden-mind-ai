@@ -34,19 +34,15 @@ class AccountManager:
         ]
 
     async def broadcast_order(self, order: OrderRequest) -> list[dict[str, Any]]:
-        order.validate()
-        results = []
-        for managed in self.accounts.values():
-            if not managed.enabled:
-                continue
-            results.append(await managed.adapter.place_order(
-                order.symbol, order.side.value, order.quantity,
-                order_type=order.order_type.value,
-                client_order_id=order.client_order_id,
-                limit_price=order.limit_price,
-                metadata=order.metadata,
-            ))
-        return results
+        """Block fan-out execution until explicit per-tenant authorization exists.
+
+        Broadcasting one signal to every registered broker account is unsafe:
+        account registration does not imply that the account owner consented to
+        the same order. Call order_to(account_id, order) after authorization.
+        """
+        raise RuntimeError(
+            "Broadcast orders are disabled; select and authorize one account explicitly"
+        )
 
     async def order_to(self, account_id: str, order: OrderRequest) -> dict[str, Any]:
         order.validate()
