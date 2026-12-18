@@ -37,7 +37,11 @@ class TenantRiskConfig:
             self.risk_per_trade_pct, self.max_position_pct,
             self.daily_loss_limit_pct, self.max_total_exposure_pct,
         )
-        if any(not math.isfinite(value) for value in numeric):
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in numeric
+        ):
             raise ValueError("risk percentages must be finite numbers")
         if not 0 < self.risk_per_trade_pct <= 0.25:
             raise ValueError("risk_per_trade_pct must be between 0 and 0.25")
@@ -47,15 +51,15 @@ class TenantRiskConfig:
             raise ValueError("daily_loss_limit_pct must be between 0 and 1.5")
         if not 0 < self.max_total_exposure_pct <= 50.0:
             raise ValueError("max_total_exposure_pct must be between 0 and 50")
-        if isinstance(self.max_open_positions, bool) or not 1 <= self.max_open_positions <= 3:
+        if isinstance(self.max_open_positions, bool) or not isinstance(self.max_open_positions, int) or not 1 <= self.max_open_positions <= 3:
             raise ValueError("max_open_positions must be between 1 and 3")
-        if isinstance(self.max_consecutive_losses, bool) or not 1 <= self.max_consecutive_losses <= 4:
+        if isinstance(self.max_consecutive_losses, bool) or not isinstance(self.max_consecutive_losses, int) or not 1 <= self.max_consecutive_losses <= 4:
             raise ValueError("max_consecutive_losses must be between 1 and 4")
-        if isinstance(self.max_trades_per_hour, bool) or not 1 <= self.max_trades_per_hour <= 100:
+        if isinstance(self.max_trades_per_hour, bool) or not isinstance(self.max_trades_per_hour, int) or not 1 <= self.max_trades_per_hour <= 100:
             raise ValueError("max_trades_per_hour must be between 1 and 100")
 
     def risk_budget(self, balance: float) -> float:
-        if not math.isfinite(balance) or balance <= 0:
+        if isinstance(balance, bool) or not isinstance(balance, (int, float)) or not math.isfinite(balance) or balance <= 0:
             raise ValueError("balance must be a positive finite number")
         return balance * self.risk_per_trade_pct / 100.0
 
@@ -66,7 +70,7 @@ class TenantRiskConfig:
         trades_last_hour: int = 0,
     ) -> tuple[bool, str]:
         values = (balance, notional, current_exposure_pct, daily_loss_pct)
-        if any(not math.isfinite(value) for value in values):
+        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
             return False, "Risk inputs must be finite numbers"
         if balance <= 0 or notional <= 0 or current_exposure_pct < 0 or daily_loss_pct < 0:
             return False, "Invalid balance, order notional, or risk state"
