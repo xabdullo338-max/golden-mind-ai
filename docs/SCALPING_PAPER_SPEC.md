@@ -4,7 +4,7 @@
 - Analyze the market once per second.
 - Enter only when a multi-condition signal is confirmed.
 - PAPER mode only; no real orders, no API trading keys, no withdrawals.
-- Requested ambition: up to 300 trades per minute. This is a load-test ceiling/ambition, never a quota and never a reason to force trades.
+- Accepted operating ceiling: up to 100 trades per hour. This is a hard ceiling, never a quota and never a reason to force trades. The earlier 300-trades-per-minute figure is superseded and must not be used as a runtime target.
 
 ## Important distinction
 A one-second analysis cadence does not mean one trade per second. A completed round trip requires an entry and an exit. The engine must remain idle when no valid setup exists. Actual Spot order throughput is subject to the account's current Binance order limits and request limits; query current exchange limits rather than hardcoding them.
@@ -30,10 +30,11 @@ Signal thresholds must be configurable and tested against historical/replay data
 
 ## Risk controls for the first test
 - Initial virtual balance: 300 USDT.
+- Approved default symbols: BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT and XRPUSDT.
 - Maximum virtual position: 10 USDT until separately reviewed.
 - Spot-only long positions; no shorting, margin, leverage, Futures, Martingale, or averaging down.
 - Model fees, spread, and slippage on both entry and exit.
-- Daily loss stop and emergency stop; no new entries after a stop is triggered.
+- Daily loss stop: 1.5% of daily starting equity; stop after four consecutive losing trades; total exposure capped at 50%; emergency stop blocks new entries.
 - Preserve trade journal across app restarts.
 - No live execution code is enabled by this specification.
 
