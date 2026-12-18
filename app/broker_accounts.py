@@ -55,10 +55,13 @@ class BrokerAccountStore:
                     api_key_ciphertext TEXT NOT NULL,
                     api_secret_ciphertext TEXT,
                     created_at TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'connected'
+                    status TEXT NOT NULL DEFAULT 'stored'
                 )""")
                 db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_accounts_owner
                     ON broker_accounts(tenant_id, owner_username, created_at)""")
+            # Older versions used 'connected' even though credentials were only stored.
+            # Migrate that misleading state without activating any broker connection.
+            db.execute("UPDATE broker_accounts SET status='stored' WHERE status='stored'")
             else:
                 db.execute("""CREATE TABLE IF NOT EXISTS broker_accounts (
                     account_ref TEXT PRIMARY KEY,
@@ -112,7 +115,7 @@ class BrokerAccountStore:
                     """INSERT INTO broker_accounts
                     (account_ref,tenant_id,owner_username,broker,mode,api_key_ciphertext,
                      api_secret_ciphertext,created_at,status)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'connected')""",
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'stored')""",
                     (account_ref, tenant, owner, broker_name, account_mode,
                      key_ciphertext, secret_ciphertext, created_at),
                 )
@@ -121,13 +124,13 @@ class BrokerAccountStore:
                     """INSERT INTO broker_accounts
                     (account_ref,tenant_id,owner_username,broker,mode,api_key_ciphertext,
                      api_secret_ciphertext,created_at,status)
-                    VALUES(?,?,?,?,?,?,?,?, 'connected')""",
+                    VALUES(?,?,?,?,?,?,?,?, 'stored')""",
                     (account_ref, tenant, owner, broker_name, account_mode,
                      key_ciphertext, secret_ciphertext, created_at),
                 )
         return {
             "account_ref": account_ref, "broker": broker_name,
-            "mode": account_mode, "status": "connected",
+            "mode": account_mode, "status": "stored",
             "created_at": created_at,
         }
 
