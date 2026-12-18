@@ -45,37 +45,22 @@ class BrokerAccountStore:
 
     def _initialize(self) -> None:
         with self._connect() as db:
-            if self.dsn:
-                db.execute("""CREATE TABLE IF NOT EXISTS broker_accounts (
-                    account_ref TEXT PRIMARY KEY,
-                    tenant_id TEXT NOT NULL,
-                    owner_username TEXT NOT NULL,
-                    broker TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    api_key_ciphertext TEXT NOT NULL,
-                    api_secret_ciphertext TEXT,
-                    created_at TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'stored'
-                )""")
-                db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_accounts_owner
-                    ON broker_accounts(tenant_id, owner_username, created_at)""")
-            # Older versions used 'connected' even though credentials were only stored.
-            # Migrate that misleading state without activating any broker connection.
-            db.execute("UPDATE broker_accounts SET status='stored' WHERE status='stored'")
-            else:
-                db.execute("""CREATE TABLE IF NOT EXISTS broker_accounts (
-                    account_ref TEXT PRIMARY KEY,
-                    tenant_id TEXT NOT NULL,
-                    owner_username TEXT NOT NULL,
-                    broker TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    api_key_ciphertext TEXT NOT NULL,
-                    api_secret_ciphertext TEXT,
-                    created_at TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'connected'
-                )""")
-                db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_accounts_owner
-                    ON broker_accounts(tenant_id, owner_username, created_at)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS broker_accounts (
+                account_ref TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                owner_username TEXT NOT NULL,
+                broker TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                api_key_ciphertext TEXT NOT NULL,
+                api_secret_ciphertext TEXT,
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'stored'
+            )""")
+            db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_accounts_owner
+                ON broker_accounts(tenant_id, owner_username, created_at)""")
+            # Older versions used 'connected' although no broker session was tested.
+            # Migrate this metadata to the accurate state; do not activate a connection.
+            db.execute("UPDATE broker_accounts SET status='stored' WHERE status='connected'")
 
     @staticmethod
     def _validate(tenant_id: str, owner_username: str, broker: str, mode: str) -> tuple[str, str, str, str]:
@@ -158,14 +143,14 @@ class BrokerAccountStore:
                 row = db.execute(
                     """SELECT account_ref,broker,mode,api_key_ciphertext,api_secret_ciphertext
                     FROM broker_accounts WHERE account_ref=%s AND tenant_id=%s
-                    AND owner_username=%s AND status='connected'""",
+                    AND owner_username=%s AND status='stored'""",
                     (account_ref, tenant_id, owner_username),
                 ).fetchone()
             else:
                 row = db.execute(
                     """SELECT account_ref,broker,mode,api_key_ciphertext,api_secret_ciphertext
                     FROM broker_accounts WHERE account_ref=? AND tenant_id=?
-                    AND owner_username=? AND status='connected'""",
+                    AND owner_username=? AND status='stored'""",
                     (account_ref, tenant_id, owner_username),
                 ).fetchone()
         if row is None:
@@ -186,7 +171,7 @@ class BrokerAccountStore:
                 cursor = db.execute(
                     """UPDATE broker_accounts SET status='revoked'
                     WHERE account_ref=%s AND tenant_id=%s AND owner_username=%s
-                    AND status='connected'""",
+                    AND status='stored'""",
                     (account_ref, tenant_id, owner_username),
                 )
             else:
