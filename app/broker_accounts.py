@@ -250,7 +250,7 @@ class BrokerAccountStore:
                 db.execute(
                     """INSERT INTO broker_account_audit
                     (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
-                    SELECT ?,?,?,?,broker,mode,?,?,?,? FROM broker_accounts
+                    SELECT ?,?,?,?,broker,mode,?,? FROM broker_accounts
                     WHERE account_ref=? AND tenant_id=? AND owner_username=?""",
                     (audit_values[0], tenant_id, owner_username, account_ref,
                      audit_values[6], audit_values[7], account_ref, tenant_id, owner_username),
