@@ -103,3 +103,12 @@ def test_scalping_target_cannot_exceed_hard_limit():
     )
     with pytest.raises(ValueError, match="cannot exceed"):
         settings.validate_binance_runtime()
+
+
+def test_spoofed_testnet_hostname_uses_production_websocket():
+    for url in (
+        "https://testnet.binance.vision.attacker.invalid",
+        "https://attacker.invalid/testnet.binance.vision",
+        "http://testnet.binance.vision",
+    ):
+        assert _ws_url(url) == "wss://ws-api.binance.com:443/ws-api/v3"
