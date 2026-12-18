@@ -25,17 +25,20 @@ class FakeAdapter(BrokerAdapter):
         return {"status": "CANCELLED", "order_id": order_id}
 
 @pytest.mark.asyncio
-async def test_broadcast_skips_disabled_accounts():
+async def test_broadcast_order_is_blocked_to_prevent_cross_account_execution():
     manager = AccountManager()
     a = FakeAdapter("BINANCE-01", "BINANCE")
     b = FakeAdapter("IBKR-01", "IBKR")
     manager.register(a)
     manager.register(b)
-    manager.disable("IBKR-01")
     order = OrderRequest("test-001", "BTCUSDT", OrderSide.BUY, 0.01)
-    result = await manager.broadcast_order(order)
-    assert len(result) == 1
-    assert a.orders[0][0] == "BTCUSDT"
+
+    with pytest.raises(RuntimeError, match="Broadcast orders are disabled"):
+        await manager.broadcast_order(order)
+
+    assert a.orders == []
+    assert b.orders == []
+
 
 @pytest.mark.asyncio
 async def test_targeted_order():
