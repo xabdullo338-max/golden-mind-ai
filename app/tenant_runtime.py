@@ -83,6 +83,60 @@ class TenantRuntimeRegistry:
         self._slots[ref] = RuntimeSlot(account=account)
         return self.snapshot(ref, tenant_id=tenant, owner_username=owner)
 
+    def ensure_registered(
+        self, *, account_ref: str, tenant_id: str, owner_username: str,
+        broker: str, mode: str,
+    ) -> dict:
+        """Idempotently mirror an already-stored account without starting it."""
+        ref = account_ref.strip()
+        existing = self._slots.get(ref)
+        if existing is None:
+            return self.register(
+                account_ref=ref, tenant_id=tenant_id,
+                owner_username=owner_username, broker=broker, mode=mode,
+            )
+        expected = (
+            tenant_id.strip(), owner_username.strip(), broker.strip().upper(),
+            mode.strip().upper(),
+        )
+        actual = (
+            existing.account.tenant_id, existing.account.owner_username,
+            existing.account.broker, existing.account.mode,
+        )
+        if expected != actual:
+            raise PermissionError("stored broker account metadata does not match runtime owner")
+        if existing.state == RuntimeState.REVOKED:
+            raise RuntimeError("revoked runtime account cannot be re-registered")
+        return self.snapshot(ref, tenant_id=tenant_id, owner_username=owner_username)
+
+    async def sync_owned_accounts(
+        self, accounts: list[dict], *, tenant_id: str, owner_username: str
+    ) -> list[dict]:
+        """Reconcile in-memory slots against this owner's persisted account metadata."""
+        snapshots = []
+        for account in accounts:
+            ref = account["account_ref"]
+            if account.get("status") == "stored":
+                snapshots.append(self.ensure_registered(
+                    account_ref=ref, tenant_id=tenant_id,
+                    owner_username=owner_username, broker=account["broker"],
+                    mode=account["mode"],
+                ))
+            elif account.get("status") == "revoked" and ref in self._slots:
+                snapshots.append(await self.revoke_if_registered(
+                    ref, tenant_id=tenant_id, owner_username=owner_username
+                ))
+        return snapshots
+
+    async def revoke_if_registered(
+        self, account_ref: str, *, tenant_id: str, owner_username: str
+    ) -> dict | None:
+        if account_ref not in self._slots:
+            return None
+        return await self.revoke(
+            account_ref, tenant_id=tenant_id, owner_username=owner_username
+        )
+
     def snapshot(
         self, account_ref: str, *, tenant_id: str, owner_username: str
     ) -> dict:
