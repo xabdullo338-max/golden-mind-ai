@@ -497,3 +497,79 @@ async def test_ibkr_recovery_and_live_fill_replay_do_not_double_count():
     assert position.quantity == pytest.approx(1.0)
     assert lifecycle.get("GMAI-IBKR-RACE", "IBKR-01", "IBKR").status is OrderStatus.FILLED
     assert pending.list_account("IBKR-01", "IBKR") == []
+
+
+@pytest.mark.asyncio
+async def test_recovery_watermark_prevents_late_price_event_double_count(tmp_path):
+    from app.pending_orders import PendingOrder
+    from app.order_lifecycle import OrderUpdate
+
+    class BrokerPositionAdapter(TimeoutAdapter):
+        async def get_positions(self):
+            return [{"asset": "BTC", "quantity": 0.01, "avgPrice": 100.0}]
+
+        async def get_order_by_client_id(self, symbol, client_order_id):
+            return {
+                "status": "FILLED",
+                "symbol": symbol,
+                "side": "BUY",
+                "origQty": "0.01",
+                "executedQty": "0.01",
+                "avgPrice": "0",
+                "orderId": "9901",
+                "clientOrderId": client_order_id,
+            }
+
+        async def hydrate_positions(self, engine, account_id, broker_positions):
+            engine.clear_account(account_id)
+            engine.hydrate(account_id, "BTCUSDT", 0.01, 100.0, 0.0)
+            return True
+
+    adapter = BrokerPositionAdapter("FILLED")
+    lifecycle = OrderLifecycle()
+    pending = PendingOrderStore(str(tmp_path / "pending.db"))
+    pending.mark(PendingOrder("BINANCE", "A", "late-price-recovery", "BTCUSDT", "BUY", 0.01))
+
+    accounts = AccountManager()
+    accounts.register(adapter)
+    state = PortfolioStateManager()
+    state.reconcile("A", "BINANCE", {"USDT": 1000.0}, [])
+    positions = PositionEngine()
+    ledger = ExecutionLedger(str(tmp_path / "executions.db"))
+    coordinator = ExecutionCoordinator(
+        lifecycle,
+        TradingJournal(str(tmp_path / "journal.db")),
+        EventBus(),
+        positions=positions,
+        execution_ledger=ledger,
+    )
+    recovery = BrokerRecovery(
+        accounts,
+        state,
+        TradingJournal(str(tmp_path / "journal.db")),
+        positions=positions,
+        lifecycle=lifecycle,
+        pending_orders=pending,
+        execution_coordinator=coordinator,
+    )
+
+    result = await recovery.recover_account("A")
+    assert result.confirmed is True
+    assert positions.get("A", "BTCUSDT").quantity == pytest.approx(0.01)
+    assert ledger.synchronize("late-price-recovery", 0.0, "A", "BINANCE") == pytest.approx(0.01)
+
+    # The delayed final price is metadata enrichment only: broker-hydrated
+    # quantity must not be added to the already reconciled position again.
+    await coordinator.broker_update(OrderUpdate(
+        broker="BINANCE",
+        account_id="A",
+        client_order_id="late-price-recovery",
+        status=OrderStatus.FILLED,
+        symbol="BTCUSDT",
+        executed_quantity=0.01,
+        average_price=100.0,
+        broker_order_id="9901",
+        side="BUY",
+        original_quantity=0.01,
+    ))
+    assert positions.get("A", "BTCUSDT").quantity == pytest.approx(0.01)
