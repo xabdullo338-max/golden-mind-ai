@@ -277,3 +277,105 @@ def test_api_rejects_live_mode_and_viewer_cannot_add_account(monkeypatch, tmp_pa
         json={"broker": "BINANCE", "api_key": "key", "api_secret": "secret", "mode": "LIVE"},
     )
     assert live.status_code == 422
+
+
+def test_risk_profiles_are_persisted_and_scoped_to_active_account(store):
+    from app.tenant_runtime import TenantRiskConfig
+
+    created = store.add_account(
+        tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
+        api_key="risk-key", api_secret="risk-secret", mode="TESTNET",
+    )
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+    ) is None
+    profile = TenantRiskConfig(
+        risk_per_trade_pct=0.1, max_position_pct=10,
+        daily_loss_limit_pct=0.5, max_total_exposure_pct=20,
+        max_open_positions=1, max_consecutive_losses=2, max_trades_per_hour=20,
+    )
+    saved = store.save_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a",
+        owner_username="alice", config=profile,
+    )
+    assert saved["max_total_exposure_pct"] == 20
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+    ) == saved
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="mallory"
+    ) is None
+    assert store.save_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-b",
+        owner_username="alice", config=profile,
+    ) is None
+    with pytest.raises(ValueError, match="daily_loss_limit_pct"):
+        store.save_risk_profile(
+            account_ref=created["account_ref"], tenant_id="tenant-a",
+            owner_username="alice", config={"daily_loss_limit_pct": 9},
+        )
+    assert store.delete_account(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+    )
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
+    ) is None
+    assert store.save_risk_profile(
+        account_ref=created["account_ref"], tenant_id="tenant-a",
+        owner_username="alice", config=profile,
+    ) is None
+
+
+def test_api_persists_and_isolates_broker_risk_profiles(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import app.api as api
+    import app.auth as auth
+    from app.users import UserStore
+
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    monkeypatch.setenv("GMAI_SECRET_KEY", Fernet.generate_key().decode())
+    identities = UserStore(str(tmp_path / "risk-identities.db"))
+    identities.create_tenant("tenant-a", "Tenant A", actor="root")
+    identities.create_user("alice", "alice-long-password-123", "trader", tenant_id="tenant-a")
+    identities.create_user("bob", "bob-long-password-123", "trader", tenant_id="tenant-a")
+    monkeypatch.setattr(auth, "get_user_store", lambda: identities)
+    account_store = BrokerAccountStore(path=str(tmp_path / "risk-accounts.db"))
+    monkeypatch.setattr(api, "_broker_account_store", lambda: account_store)
+    monkeypatch.setattr(api, "tenant_runtime_registry", __import__(
+        "app.tenant_runtime", fromlist=["TenantRuntimeRegistry"]
+    ).TenantRuntimeRegistry())
+
+    client = TestClient(api.app)
+    alice = {"Authorization": f"Bearer {_tenant_token('alice', 'trader')}"}
+    bob = {"Authorization": f"Bearer {_tenant_token('bob', 'trader')}"}
+    created = client.post(
+        "/my/broker-accounts", headers=alice,
+        json={"broker": "BINANCE", "api_key": "alice-key", "api_secret": "alice-secret", "mode": "TESTNET"},
+    )
+    assert created.status_code == 201
+    ref = created.json()["account_ref"]
+    defaults = client.get(f"/my/broker-accounts/{ref}/risk", headers=alice)
+    assert defaults.status_code == 200
+    assert defaults.json()["risk_profile"]["max_total_exposure_pct"] == 50.0
+    update = client.put(
+        f"/my/broker-accounts/{ref}/risk", headers=alice,
+        json={
+            "risk_per_trade_pct": 0.1, "max_position_pct": 10,
+            "daily_loss_limit_pct": 0.5, "max_total_exposure_pct": 20,
+            "max_open_positions": 1, "max_consecutive_losses": 2,
+            "max_trades_per_hour": 20,
+        },
+    )
+    assert update.status_code == 200
+    assert update.json()["risk_profile"]["max_total_exposure_pct"] == 20
+    assert client.get(f"/my/broker-accounts/{ref}/risk", headers=bob).status_code == 404
+    invalid = client.put(
+        f"/my/broker-accounts/{ref}/risk", headers=alice,
+        json={
+            "risk_per_trade_pct": 0.1, "max_position_pct": 10,
+            "daily_loss_limit_pct": 2, "max_total_exposure_pct": 20,
+            "max_open_positions": 1, "max_consecutive_losses": 2,
+            "max_trades_per_hour": 20,
+        },
+    )
+    assert invalid.status_code == 422
