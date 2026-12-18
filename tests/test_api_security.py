@@ -44,6 +44,16 @@ def test_trader_cannot_submit_orders(client):
     assert response.status_code == 403
 
 
+def test_tenant_admin_cannot_access_global_trading_resources(client):
+    headers = bearer(["read", "tenant_admin"])
+    for path in ("/accounts", "/portfolio", "/orders/history", "/risk/snapshot"):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 403, path
+
+    response = client.post("/bot/start", headers=headers, json={})
+    assert response.status_code == 403
+
+
 def test_admin_cannot_override_configured_account_id(client):
     response = client.post(
         "/orders/test",
