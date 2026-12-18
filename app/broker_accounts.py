@@ -178,7 +178,7 @@ class BrokerAccountStore:
                 cursor = db.execute(
                     """UPDATE broker_accounts SET status='revoked'
                     WHERE account_ref=? AND tenant_id=? AND owner_username=?
-                    AND status='connected'""",
+                    AND status='stored'""",
                     (account_ref, tenant_id, owner_username),
                 )
             return cursor.rowcount == 1
