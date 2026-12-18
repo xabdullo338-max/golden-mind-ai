@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from .account_manager import AccountManager
 from .broker_accounts import BrokerAccountStore
+from .tenant_runtime import TenantRuntimeRegistry
 from .auth import authenticate, create_access_token, current_user, require_scope, role_scopes
 from .config import Settings
 from .daily_risk_state import DailyRiskStateStore
@@ -93,6 +94,7 @@ order_router = OrderRouter(
     circuit_breaker=execution_circuit,
 )
 
+tenant_runtime_registry = TenantRuntimeRegistry()
 runtime = None
 strategy_task = None
 reconciliation_task = None
