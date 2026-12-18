@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 from cryptography.fernet import Fernet
 
@@ -34,6 +36,42 @@ def test_credentials_are_encrypted_and_scoped_to_owner_and_tenant(store):
     )
     assert credentials["api_key"] == "alice-api-key"
     assert credentials["api_secret"] == "alice-api-secret"
+
+
+
+def test_legacy_connected_state_is_migrated_to_stored(tmp_path, monkeypatch):
+    key = Fernet.generate_key()
+    monkeypatch.setenv("GMAI_SECRET_KEY", key.decode())
+    path = tmp_path / "legacy-broker-accounts.db"
+    cipher = Fernet(key)
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE broker_accounts (
+            account_ref TEXT PRIMARY KEY,
+            tenant_id TEXT NOT NULL,
+            owner_username TEXT NOT NULL,
+            broker TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            api_key_ciphertext TEXT NOT NULL,
+            api_secret_ciphertext TEXT,
+            created_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'connected'
+        )""")
+        db.execute(
+            """INSERT INTO broker_accounts
+            (account_ref,tenant_id,owner_username,broker,mode,api_key_ciphertext,
+             api_secret_ciphertext,created_at,status)
+            VALUES(?,?,?,?,?,?,?,?, 'connected')""",
+            ("legacy-ref", "tenant-a", "alice", "IBKR", "PAPER",
+             cipher.encrypt(b"legacy-key").decode(), None, "2026-01-01T00:00:00+00:00"),
+        )
+
+    migrated = BrokerAccountStore(path=str(path))
+    listed = migrated.list_accounts(tenant_id="tenant-a", owner_username="alice")
+    assert listed[0]["status"] == "stored"
+    credentials = migrated.get_credentials(
+        account_ref="legacy-ref", tenant_id="tenant-a", owner_username="alice"
+    )
+    assert credentials["api_key"] == "legacy-key"
 
 
 def test_binance_requires_api_secret(store):
