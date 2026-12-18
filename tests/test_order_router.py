@@ -37,3 +37,27 @@ async def test_router_broadcast_is_disabled_to_prevent_cross_account_orders():
     with pytest.raises(RuntimeError, match="Broadcast orders are disabled"):
         await router.broadcast(order)
 
+
+
+@pytest.mark.asyncio
+async def test_router_passes_tenant_identity_to_account_ownership_guard():
+    manager = AccountManager()
+    adapter = Fake("TENANT-A")
+    manager.register(adapter, tenant_id="tenant-a", owner_username="alice")
+    router = OrderRouter(manager)
+    order = OrderRequest("router-owner-001", "BTCUSDT", OrderSide.BUY, 0.01)
+
+    with pytest.raises(PermissionError, match="not owned"):
+        await router.route(
+            "TENANT-A", order, tenant_id="tenant-a", owner_username="mallory"
+        )
+    with pytest.raises(PermissionError, match="not owned"):
+        await router.route("TENANT-A", order)
+
+    result = await router.route(
+        "TENANT-A",
+        OrderRequest("router-owner-002", "BTCUSDT", OrderSide.BUY, 0.01),
+        tenant_id="tenant-a",
+        owner_username="alice",
+    )
+    assert result["account_id"] == "TENANT-A"
