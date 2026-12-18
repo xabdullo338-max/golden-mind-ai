@@ -286,9 +286,10 @@ def test_risk_profiles_are_persisted_and_scoped_to_active_account(store):
         tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
         api_key="risk-key", api_secret="risk-secret", mode="TESTNET",
     )
-    assert store.get_risk_profile(
+    initial = store.get_risk_profile(
         account_ref=created["account_ref"], tenant_id="tenant-a", owner_username="alice"
-    ) is None
+    )
+    assert initial["max_total_exposure_pct"] == 50.0
     profile = TenantRiskConfig(
         risk_per_trade_pct=0.1, max_position_pct=10,
         daily_loss_limit_pct=0.5, max_total_exposure_pct=20,
