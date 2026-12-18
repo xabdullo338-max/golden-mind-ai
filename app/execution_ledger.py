@@ -106,6 +106,51 @@ class ExecutionLedger:
         finally:
             self._close(db)
 
+    def synchronize(
+        self,
+        order_id: str,
+        cumulative_executed: float,
+        account_id: str | None = None,
+        broker: str | None = None,
+    ) -> float:
+        """Raise the durable watermark to broker-confirmed cumulative fills.
+
+        Recovery uses this after hydrating broker-authoritative positions. It
+        prevents a later delayed fill-price event from applying an already
+        reflected fill to the in-memory position a second time.
+        """
+        if cumulative_executed < 0:
+            raise ValueError("cumulative_executed cannot be negative")
+        broker_key, account_key, order_key = self._key(
+            order_id, account_id, broker
+        )
+        db = self._connect()
+        try:
+            db.execute(
+                """
+                INSERT INTO executions(
+                    broker, account_id, order_id, cumulative_executed
+                ) VALUES(?,?,?,?)
+                ON CONFLICT(broker, account_id, order_id) DO UPDATE SET
+                    cumulative_executed=MAX(
+                        executions.cumulative_executed,
+                        excluded.cumulative_executed
+                    )
+                """,
+                (broker_key, account_key, order_key, cumulative_executed),
+            )
+            row = db.execute(
+                """
+                SELECT cumulative_executed FROM executions
+                WHERE broker=? AND account_id=? AND order_id=?
+                """,
+                (broker_key, account_key, order_key),
+            ).fetchone()
+            db.commit()
+            return float(row[0])
+        finally:
+            self._close(db)
+
     def clear(
         self,
         order_id: str,
