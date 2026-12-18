@@ -420,6 +420,19 @@ def _require_personal_broker_access(user: dict, *, write: bool = False) -> tuple
     return tenant_id, username
 
 
+@app.get("/my/broker-accounts/audit")
+async def my_broker_account_audit(
+    limit: int = 100,
+    user: dict = Depends(require_scope("read")),
+):
+    tenant_id, username = _require_personal_broker_access(user)
+    return {
+        "events": _broker_account_store().list_audit(
+            tenant_id=tenant_id, owner_username=username, limit=limit
+        )
+    }
+
+
 @app.get("/my/broker-accounts")
 async def my_broker_accounts(user: dict = Depends(require_scope("read"))):
     tenant_id, username = _require_personal_broker_access(user)
