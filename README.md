@@ -106,7 +106,7 @@ The environment-configured bootstrap identity is the platform `super_admin`. Ope
 
 Tenant admins do not receive the global `admin` or `super_admin` scopes. Local development uses SQLite by default. Hosted deployments, including Vercel, use PostgreSQL automatically when `DATABASE_URL` is configured; user administration returns HTTP 503 on Vercel if no persistent PostgreSQL URL is set. Disabling a user, disabling their tenant, resetting their password, or changing their role invalidates role-bearing JWTs on the next request.
 
-A first owner-scoped broker credential vault is now available:
+A first owner-scoped broker credential vault is now available. Its account state is `stored`, not `connected`: credentials are encrypted and saved, but no broker session or permission check has been performed.
 - `POST /my/broker-accounts` stores a user's own Binance or IBKR credentials.
 - `GET /my/broker-accounts` returns only that authenticated user's account metadata; secrets are never returned.
 - `DELETE /my/broker-accounts/{account_ref}` disconnects only the owner's local account record. It does not revoke the API key at Binance/IBKR; delete or disable that key in the broker's own security settings as well.
