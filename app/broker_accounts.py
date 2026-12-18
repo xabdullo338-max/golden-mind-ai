@@ -136,8 +136,31 @@ class BrokerAccountStore:
                 ).fetchall()
         return [dict(row) for row in rows]
 
-    def get_credentials(self, *, account_ref: str, tenant_id: str, owner_username: str) -> dict | None:
-        """Internal runtime accessor; never expose this result through an API response."""
+    def get_credentials(
+        self, *, account_ref: str, tenant_id: str, owner_username: str,
+        identity_store,
+    ) -> dict | None:
+        """Load secrets only for an active, tenant-scoped trading identity.
+
+        The identity store must expose get_user() and list_tenants(). This
+        method is internal runtime plumbing and must never back an API response.
+        """
+        user = identity_store.get_user(owner_username)
+        if (
+            user is None
+            or user.get("disabled")
+            or user.get("tenant_id") != tenant_id
+            or user.get("role") not in {"tenant_admin", "trader"}
+        ):
+            return None
+        tenant = next(
+            (item for item in identity_store.list_tenants()
+             if item.get("tenant_id") == tenant_id),
+            None,
+        )
+        if tenant is None or tenant.get("status") != "active":
+            return None
+
         with self._connect() as db:
             if self.dsn:
                 row = db.execute(
