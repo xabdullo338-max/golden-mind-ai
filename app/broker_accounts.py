@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import uuid
@@ -70,6 +71,15 @@ class BrokerAccountStore:
             )""")
             db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_account_audit_owner
                 ON broker_account_audit(tenant_id, owner_username, created_at)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS broker_account_risk_profiles (
+                account_ref TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                owner_username TEXT NOT NULL,
+                config_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""")
+            db.execute("""CREATE INDEX IF NOT EXISTS idx_broker_risk_owner
+                ON broker_account_risk_profiles(tenant_id, owner_username)""")
             # Older versions used 'connected' although no broker session was tested.
             # Migrate this metadata to the accurate state; do not activate a connection.
             db.execute("UPDATE broker_accounts SET status='stored' WHERE status='connected'")
@@ -256,6 +266,106 @@ class BrokerAccountStore:
                      audit_values[6], audit_values[7], account_ref, tenant_id, owner_username),
                 )
             return True
+
+    @staticmethod
+    def _risk_config_payload(config) -> dict:
+        from .tenant_runtime import TenantRiskConfig
+
+        if isinstance(config, TenantRiskConfig):
+            return {
+                "risk_per_trade_pct": config.risk_per_trade_pct,
+                "max_position_pct": config.max_position_pct,
+                "daily_loss_limit_pct": config.daily_loss_limit_pct,
+                "max_total_exposure_pct": config.max_total_exposure_pct,
+                "max_open_positions": config.max_open_positions,
+                "max_consecutive_losses": config.max_consecutive_losses,
+                "max_trades_per_hour": config.max_trades_per_hour,
+            }
+        if not isinstance(config, dict):
+            raise ValueError("risk profile must be a validated TenantRiskConfig")
+        try:
+            return BrokerAccountStore._risk_config_payload(TenantRiskConfig(**config))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(str(exc)) from exc
+
+    def get_risk_profile(
+        self, *, account_ref: str, tenant_id: str, owner_username: str
+    ) -> dict | None:
+        """Return a validated, owner-scoped risk profile; never returns credentials."""
+        from .tenant_runtime import TenantRiskConfig
+
+        with self._connect() as db:
+            if self.dsn:
+                row = db.execute(
+                    """SELECT r.config_json FROM broker_account_risk_profiles r
+                    JOIN broker_accounts a ON a.account_ref=r.account_ref
+                    WHERE r.account_ref=%s AND r.tenant_id=%s AND r.owner_username=%s
+                    AND a.tenant_id=%s AND a.owner_username=%s AND a.status='stored'""",
+                    (account_ref, tenant_id, owner_username, tenant_id, owner_username),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    """SELECT r.config_json FROM broker_account_risk_profiles r
+                    JOIN broker_accounts a ON a.account_ref=r.account_ref
+                    WHERE r.account_ref=? AND r.tenant_id=? AND r.owner_username=?
+                    AND a.tenant_id=? AND a.owner_username=? AND a.status='stored'""",
+                    (account_ref, tenant_id, owner_username, tenant_id, owner_username),
+                ).fetchone()
+        if row is None:
+            return None
+        try:
+            raw = json.loads(row["config_json"])
+            return self._risk_config_payload(TenantRiskConfig(**raw))
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("stored broker risk profile is invalid; administrative repair required") from exc
+
+    def save_risk_profile(
+        self, *, account_ref: str, tenant_id: str, owner_username: str, config
+    ) -> dict | None:
+        """Atomically persist a validated risk profile for an active owned account."""
+        payload = self._risk_config_payload(config)
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            if self.dsn:
+                account = db.execute(
+                    """SELECT account_ref FROM broker_accounts
+                    WHERE account_ref=%s AND tenant_id=%s AND owner_username=%s
+                    AND status='stored' FOR UPDATE""",
+                    (account_ref, tenant_id, owner_username),
+                ).fetchone()
+                if account is None:
+                    return None
+                db.execute(
+                    """INSERT INTO broker_account_risk_profiles
+                    (account_ref,tenant_id,owner_username,config_json,updated_at)
+                    VALUES(%s,%s,%s,%s,%s)
+                    ON CONFLICT(account_ref) DO UPDATE SET
+                    config_json=EXCLUDED.config_json,updated_at=EXCLUDED.updated_at
+                    WHERE broker_account_risk_profiles.tenant_id=EXCLUDED.tenant_id
+                    AND broker_account_risk_profiles.owner_username=EXCLUDED.owner_username""",
+                    (account_ref, tenant_id, owner_username, encoded, updated_at),
+                )
+            else:
+                account = db.execute(
+                    """SELECT account_ref FROM broker_accounts
+                    WHERE account_ref=? AND tenant_id=? AND owner_username=?
+                    AND status='stored'""",
+                    (account_ref, tenant_id, owner_username),
+                ).fetchone()
+                if account is None:
+                    return None
+                db.execute(
+                    """INSERT INTO broker_account_risk_profiles
+                    (account_ref,tenant_id,owner_username,config_json,updated_at)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(account_ref) DO UPDATE SET
+                    config_json=excluded.config_json,updated_at=excluded.updated_at
+                    WHERE broker_account_risk_profiles.tenant_id=excluded.tenant_id
+                    AND broker_account_risk_profiles.owner_username=excluded.owner_username""",
+                    (account_ref, tenant_id, owner_username, encoded, updated_at),
+                )
+        return payload
 
     def list_audit(self, *, tenant_id: str, owner_username: str, limit: int = 100) -> list[dict]:
         """Return owner-scoped metadata events; never include credential material."""
