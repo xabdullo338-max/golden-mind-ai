@@ -7,16 +7,29 @@ from .order_models import OrderRequest
 class ManagedAccount:
     adapter: BrokerAdapter
     enabled: bool = True
+    tenant_id: str | None = None
+    owner_username: str | None = None
 
 class AccountManager:
     def __init__(self):
         self.accounts: dict[str, ManagedAccount] = {}
 
-    def register(self, adapter: BrokerAdapter):
+    def register(
+        self, adapter: BrokerAdapter, *, tenant_id: str | None = None,
+        owner_username: str | None = None,
+    ):
         account_id = adapter.account.account_id
         if account_id in self.accounts:
             raise ValueError("Account ID already registered")
-        self.accounts[account_id] = ManagedAccount(adapter)
+        tenant = tenant_id.strip() if tenant_id else None
+        owner = owner_username.strip() if owner_username else None
+        if bool(tenant) != bool(owner):
+            raise ValueError("tenant_id and owner_username must be provided together")
+        if tenant is not None and (len(tenant) > 100 or len(owner or "") > 80):
+            raise ValueError("account owner identity is invalid")
+        self.accounts[account_id] = ManagedAccount(
+            adapter, tenant_id=tenant, owner_username=owner
+        )
 
     def enable(self, account_id: str):
         self.accounts[account_id].enabled = True
@@ -29,7 +42,9 @@ class AccountManager:
             {"account_id": m.adapter.account.account_id,
              "broker": m.adapter.account.broker,
              "mode": m.adapter.account.mode,
-             "enabled": m.enabled}
+             "enabled": m.enabled,
+             "tenant_id": m.tenant_id,
+             "owner_username": m.owner_username}
             for m in self.accounts.values()
         ]
 
@@ -44,9 +59,19 @@ class AccountManager:
             "Broadcast orders are disabled; select and authorize one account explicitly"
         )
 
-    async def order_to(self, account_id: str, order: OrderRequest) -> dict[str, Any]:
+    async def order_to(
+        self, account_id: str, order: OrderRequest, *,
+        tenant_id: str | None = None, owner_username: str | None = None,
+    ) -> dict[str, Any]:
         order.validate()
         managed = self.accounts[account_id]
+        supplied_tenant = tenant_id.strip() if tenant_id else None
+        supplied_owner = owner_username.strip() if owner_username else None
+        if managed.tenant_id is not None:
+            if supplied_tenant != managed.tenant_id or supplied_owner != managed.owner_username:
+                raise PermissionError("broker account is not owned by this tenant user")
+        elif supplied_tenant is not None or supplied_owner is not None:
+            raise PermissionError("unowned platform account cannot be claimed by a tenant user")
         if not managed.enabled:
             raise RuntimeError(f"Account {account_id} is disabled")
         return await managed.adapter.place_order(
