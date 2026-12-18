@@ -6,6 +6,7 @@ from typing import Any
 
 from .order_models import OrderRequest, OrderSide
 from .portfolio import AccountSnapshot
+from .tenant_runtime import TenantRiskConfig
 
 
 @dataclass(frozen=True)
@@ -72,11 +73,28 @@ class RiskEngine:
         self._clock = clock
         self._last_order_at: dict[str, float] = {}
         self._consecutive_losses: dict[str, int] = {}
+        self._account_profiles: dict[str, TenantRiskConfig] = {}
+        self._accepted_order_times: dict[str, list[float]] = {}
+
+    def configure_account_profile(self, account_id: str, profile: TenantRiskConfig) -> None:
+        """Install a validated risk profile for exactly one broker account."""
+        if not account_id or not isinstance(profile, TenantRiskConfig):
+            raise ValueError("account_id and a validated TenantRiskConfig are required")
+        self._account_profiles[account_id] = profile
+
+    def remove_account_profile(self, account_id: str) -> None:
+        self._account_profiles.pop(account_id, None)
+        self._accepted_order_times.pop(account_id, None)
 
     def record_order_accepted(self, account_id: str) -> None:
-        """Start the cooldown only after the broker accepted the order."""
+        """Track hourly accepted orders and start cooldown after broker acceptance."""
+        now = self._clock()
         if self.cooldown_seconds:
-            self._last_order_at[account_id] = self._clock()
+            self._last_order_at[account_id] = now
+        if account_id in self._account_profiles:
+            recent = self._accepted_order_times.setdefault(account_id, [])
+            recent[:] = [stamp for stamp in recent if now - stamp < 3600]
+            recent.append(now)
 
     def record_trade_result(self, account_id: str, pnl: float) -> None:
         if pnl < 0:
@@ -125,11 +143,38 @@ class RiskEngine:
             return RiskDecision(False, "risk snapshot is unavailable")
         if snapshot.equity <= 0:
             return RiskDecision(False, "account equity must be positive")
-        if snapshot.daily_loss_pct >= self.max_daily_loss_pct:
+        profile = self._account_profiles.get(snapshot.account_id)
+        daily_loss_limit = min(
+            self.max_daily_loss_pct,
+            profile.daily_loss_limit_pct if profile else self.max_daily_loss_pct,
+        )
+        max_consecutive = (
+            min(self.max_consecutive_losses, profile.max_consecutive_losses)
+            if profile and self.max_consecutive_losses
+            else profile.max_consecutive_losses if profile
+            else self.max_consecutive_losses
+        )
+        max_open = min(
+            self.max_open_positions,
+            profile.max_open_positions if profile else self.max_open_positions,
+        )
+        max_position_pct = min(
+            self.max_notional_pct,
+            profile.max_position_pct if profile else self.max_notional_pct,
+        )
+        max_total_exposure_pct = min(
+            self.max_total_exposure_pct,
+            profile.max_total_exposure_pct if profile else self.max_total_exposure_pct,
+        )
+        max_risk_pct = min(
+            self.max_risk_per_trade_pct,
+            profile.risk_per_trade_pct if profile else self.max_risk_per_trade_pct,
+        )
+        if snapshot.daily_loss_pct >= daily_loss_limit:
             return RiskDecision(False, "daily loss limit reached")
-        if self.max_consecutive_losses and self._consecutive_losses.get(snapshot.account_id, 0) >= self.max_consecutive_losses:
+        if max_consecutive and self._consecutive_losses.get(snapshot.account_id, 0) >= max_consecutive:
             return RiskDecision(False, "consecutive loss limit reached")
-        if snapshot.open_positions >= self.max_open_positions and order.side == OrderSide.BUY:
+        if snapshot.open_positions >= max_open and order.side == OrderSide.BUY:
             return RiskDecision(False, "maximum open positions reached")
 
         price = expected_fill_price or current_price
@@ -139,13 +184,19 @@ class RiskEngine:
             return RiskDecision(False, "market data is stale")
 
         notional = order.quantity * price
-        if notional > snapshot.equity * self.max_notional_pct / 100:
+        if profile is not None:
+            now = self._clock()
+            recent = self._accepted_order_times.setdefault(snapshot.account_id, [])
+            recent[:] = [stamp for stamp in recent if now - stamp < 3600]
+            if len(recent) >= profile.max_trades_per_hour:
+                return RiskDecision(False, "per-account hourly trade limit reached")
+        if notional > snapshot.equity * max_position_pct / 100:
             return RiskDecision(False, "maximum position notional exceeded")
         if self.max_order_notional_usdt is not None and notional > self.max_order_notional_usdt:
             return RiskDecision(False, "absolute order notional cap exceeded")
 
         if order.side == OrderSide.BUY:
-            if current_total_exposure + notional > snapshot.equity * self.max_total_exposure_pct / 100:
+            if current_total_exposure + notional > snapshot.equity * max_total_exposure_pct / 100:
                 return RiskDecision(False, "maximum total exposure exceeded")
             if current_symbol_exposure + notional > snapshot.equity * self.max_symbol_exposure_pct / 100:
                 return RiskDecision(False, "maximum symbol exposure exceeded")
@@ -162,7 +213,7 @@ class RiskEngine:
                     return RiskDecision(False, "SELL stop price must be above the current price")
                 risk_per_unit = stop_price - price
             trade_risk = order.quantity * risk_per_unit
-            if trade_risk > snapshot.equity * self.max_risk_per_trade_pct / 100:
+            if trade_risk > snapshot.equity * max_risk_pct / 100:
                 return RiskDecision(False, "maximum risk per trade exceeded")
 
         if spread_pct is not None and spread_pct > self.max_spread_pct:
