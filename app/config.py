@@ -62,7 +62,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TESTNET mode requires the official HTTPS Binance Spot Testnet host"
             )
-        if mode == "LIVE" and "testnet.binance.vision" in base:
+        if mode == "LIVE" and parsed.hostname == "testnet.binance.vision":
             raise ValueError("LIVE mode cannot use Binance Spot Testnet URL")
         if mode == "LIVE":
             parsed = urlparse(self.binance_base_url)
