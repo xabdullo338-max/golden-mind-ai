@@ -443,6 +443,21 @@ async def my_broker_accounts(user: dict = Depends(require_scope("read"))):
     }
 
 
+@app.get("/my/broker-accounts/runtime-status")
+async def my_broker_runtime_status(user: dict = Depends(require_scope("read"))):
+    tenant_id, username = _require_personal_broker_access(user)
+    stored_accounts = _broker_account_store().list_accounts(
+        tenant_id=tenant_id, owner_username=username
+    )
+    try:
+        runtimes = await tenant_runtime_registry.sync_owned_accounts(
+            stored_accounts, tenant_id=tenant_id, owner_username=username
+        )
+    except (PermissionError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="Broker runtime state needs administrative reconciliation") from exc
+    return {"runtimes": runtimes, "trading_enabled": False}
+
+
 @app.post("/my/broker-accounts", status_code=201)
 async def add_my_broker_account(
     payload: BrokerAccountCreateIn,
@@ -462,6 +477,13 @@ async def add_my_broker_account(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail="Credential encryption is not configured") from exc
+    try:
+        tenant_runtime_registry.ensure_registered(
+            account_ref=account["account_ref"], tenant_id=tenant_id,
+            owner_username=username, broker=account["broker"], mode=account["mode"],
+        )
+    except (PermissionError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="Broker account was stored but runtime registration failed closed") from exc
     return account
 
 
@@ -471,6 +493,12 @@ async def revoke_my_broker_account(
     user: dict = Depends(require_scope("read")),
 ):
     tenant_id, username = _require_personal_broker_access(user, write=True)
+    try:
+        await tenant_runtime_registry.revoke_if_registered(
+            account_ref, tenant_id=tenant_id, owner_username=username
+        )
+    except (PermissionError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail="Runtime could not be safely stopped; broker account was not revoked") from exc
     revoked = _broker_account_store().delete_account(
         account_ref=account_ref, tenant_id=tenant_id, owner_username=username
     )
