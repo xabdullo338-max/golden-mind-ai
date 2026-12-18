@@ -34,7 +34,10 @@ class BinanceRuntime:
 
 
 def _ws_url(base_url: str) -> str:
-    if "testnet.binance.vision" in base_url:
+    from urllib.parse import urlparse
+
+    parsed = urlparse(base_url)
+    if parsed.scheme == "https" and parsed.hostname == "testnet.binance.vision":
         return "wss://ws-api.testnet.binance.vision/ws-api/v3"
     return "wss://ws-api.binance.com:443/ws-api/v3"
 
