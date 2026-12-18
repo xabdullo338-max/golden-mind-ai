@@ -101,8 +101,6 @@ class BrokerAccountStore:
             raise ValueError("broker credentials are invalid")
         if broker_name == "BINANCE" and not secret:
             raise ValueError("BINANCE accounts require both API key and API secret")
-        if broker_name == "IBKR" and secret is None:
-            raise ValueError("IBKR accounts require the supported secret/token field")
         vault = SecretVault()
         key_ciphertext = vault.encrypt(key)
         secret_ciphertext = vault.encrypt(secret) if secret else None
