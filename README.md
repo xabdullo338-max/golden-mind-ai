@@ -30,8 +30,12 @@ The final six documents in the 25-document plan are indexed in [docs/INDEX.md](d
 ### Risk defaults
 - Initial paper balance: $300
 - Max risk per trade: 0.25%
-- Max daily loss: 3%
+- Max daily loss: 1.5%
+- Max total exposure: 50%
+- Max consecutive losses: 4
 - Max open positions: 3
+- Allowed Spot pairs: BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT, XRPUSDT
+- Scalping ceiling: 100 trades/hour (a ceiling, never a quota)
 - Live trading: disabled
 
 ### Historical backtesting\n\n`app.backtesting.run_backtest` evaluates a strategy against OHLCV candles without placing orders. Signals are generated from completed prior candles and filled on the next candle open. The simulator includes configurable fees and slippage, risk-based position sizing, notional caps, stop-loss/take-profit handling, conservative stop-first behavior when both barriers are touched in one candle, and return/drawdown/win-rate/profit-factor metrics. This is a research tool, not evidence of future profitability.\n\n## Market intelligence
