@@ -383,8 +383,12 @@ class OrderRouter:
             raise
 
     async def broadcast(self, order: OrderRequest) -> list[dict[str, Any]]:
-        accounts = [a for a in self.accounts.list_accounts() if a["enabled"]]
-        for account in accounts:
-            self.kill_switch.assert_allowed(account["account_id"])
-        tasks = [self.route(a["account_id"], order) for a in accounts]
-        return await asyncio.gather(*tasks) if tasks else []
+        """Fail closed: a signal must never fan out to unrelated broker accounts.
+
+        Account registration is not proof of account-owner consent. Call
+        route(account_id, order) only after a future tenant-scoped authorization
+        layer has selected and authorized exactly one account.
+        """
+        raise RuntimeError(
+            "Broadcast orders are disabled; select and authorize one account explicitly"
+        )
