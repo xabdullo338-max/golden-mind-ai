@@ -5,6 +5,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from app.broker_accounts import BrokerAccountStore
+from app.postgres_users import PostgresUserStore
 
 
 @pytest.fixture
@@ -20,6 +21,9 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
     tenant = "pg-" + uuid.uuid4().hex[:12]
     owner = "owner-" + uuid.uuid4().hex[:12]
     other = "other-" + uuid.uuid4().hex[:12]
+    identities = PostgresUserStore(store.dsn)
+    identities.create_tenant(tenant, "Postgres broker test", actor="test")
+    identities.create_user(owner, "postgres-test-password-123", "trader", tenant_id=tenant)
     created = store.add_account(
         tenant_id=tenant, owner_username=owner, broker="BINANCE",
         api_key="postgres-test-api-key", api_secret="postgres-test-api-secret",
@@ -30,15 +34,18 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
     assert store.list_accounts(tenant_id=tenant, owner_username=owner)[0]["status"] == "stored"
     assert store.list_accounts(tenant_id=tenant, owner_username=other) == []
     assert store.get_credentials(
-        account_ref=created["account_ref"], tenant_id=tenant, owner_username=other
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=other,
+        identity_store=identities,
     ) is None
     credentials = store.get_credentials(
-        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner,
+        identity_store=identities,
     )
     assert credentials["api_key"] == "postgres-test-api-key"
     assert store.delete_account(
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
     )
     assert store.get_credentials(
-        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner,
+        identity_store=identities,
     ) is None
