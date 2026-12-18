@@ -104,7 +104,16 @@ The environment-configured bootstrap identity is the platform `super_admin`. Ope
 - `POST /admin/users/{username}/password` with a new 12+ character password
 - `GET /admin/audit` for recent user-administration events
 
-Tenant admins do not receive the global `admin` or `super_admin` scopes. Local development uses SQLite by default. Hosted deployments, including Vercel, use PostgreSQL automatically when `DATABASE_URL` is configured; user administration returns HTTP 503 on Vercel if no persistent PostgreSQL URL is set. Disabling a user, disabling their tenant, resetting their password, or changing their role invalidates role-bearing JWTs on the next request. This is an initial identity-management layer, not full multi-tenant trading: separate tenant broker accounts, per-account ownership enforcement, encrypted credential vault, PostgreSQL persistence and cross-tenant trading isolation are still release blockers. Do not onboard external customers or allow tenant users to trade yet.
+Tenant admins do not receive the global `admin` or `super_admin` scopes. Local development uses SQLite by default. Hosted deployments, including Vercel, use PostgreSQL automatically when `DATABASE_URL` is configured; user administration returns HTTP 503 on Vercel if no persistent PostgreSQL URL is set. Disabling a user, disabling their tenant, resetting their password, or changing their role invalidates role-bearing JWTs on the next request.
+
+A first owner-scoped broker credential vault is now available:
+- `POST /my/broker-accounts` stores a user's own Binance or IBKR credentials.
+- `GET /my/broker-accounts` returns only that authenticated user's account metadata; secrets are never returned.
+- `DELETE /my/broker-accounts/{account_ref}` revokes only the owner's account record.
+- Credentials are encrypted with Fernet using `GMAI_SECRET_KEY`; generate it with `python -c "from app.secret_vault import generate_secret_key; print(generate_secret_key())"`. Keep it stable and backed up securely. If it is lost, stored credentials cannot be decrypted.
+- Only `PAPER`, `TESTNET`, and `DEMO` modes are accepted. `LIVE` is rejected.
+
+This is credential storage and ownership isolation only. These stored accounts are not yet connected to independent broker runtimes or order routing, and API key permissions are not remotely verified. Use Binance Spot Testnet keys for testing, grant only the minimum required Spot permissions, and never grant withdrawal permission. Do not onboard external customers or allow tenant users to trade yet.
 
 ### Multi-user and remote-server readiness
 
