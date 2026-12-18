@@ -37,6 +37,21 @@ class AccountManager:
     def disable(self, account_id: str):
         self.accounts[account_id].enabled = False
 
+    def assert_order_owner(
+        self, account_id: str, *, tenant_id: str | None = None,
+        owner_username: str | None = None,
+    ) -> None:
+        managed = self.accounts.get(account_id)
+        if managed is None:
+            raise KeyError(account_id)
+        supplied_tenant = tenant_id.strip() if tenant_id else None
+        supplied_owner = owner_username.strip() if owner_username else None
+        if managed.tenant_id is not None:
+            if supplied_tenant != managed.tenant_id or supplied_owner != managed.owner_username:
+                raise PermissionError("broker account is not owned by this tenant user")
+        elif supplied_tenant is not None or supplied_owner is not None:
+            raise PermissionError("unowned platform account cannot be claimed by a tenant user")
+
     def list_accounts(self) -> list[dict[str, Any]]:
         return [
             {"account_id": m.adapter.account.account_id,
@@ -65,13 +80,9 @@ class AccountManager:
     ) -> dict[str, Any]:
         order.validate()
         managed = self.accounts[account_id]
-        supplied_tenant = tenant_id.strip() if tenant_id else None
-        supplied_owner = owner_username.strip() if owner_username else None
-        if managed.tenant_id is not None:
-            if supplied_tenant != managed.tenant_id or supplied_owner != managed.owner_username:
-                raise PermissionError("broker account is not owned by this tenant user")
-        elif supplied_tenant is not None or supplied_owner is not None:
-            raise PermissionError("unowned platform account cannot be claimed by a tenant user")
+        self.assert_order_owner(
+            account_id, tenant_id=tenant_id, owner_username=owner_username
+        )
         if not managed.enabled:
             raise RuntimeError(f"Account {account_id} is disabled")
         return await managed.adapter.place_order(
