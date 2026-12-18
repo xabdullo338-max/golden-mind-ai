@@ -93,3 +93,20 @@ def test_partial_fill_can_advance():
     newer = u(OrderStatus.PARTIALLY_FILLED, 0.7, original=1.0, last_fill_qty=0.3)
     assert x.apply(newer) == newer
     assert x.get("cid-1").executed_quantity == 0.7
+
+
+def test_terminal_fill_accepts_late_price_enrichment_but_stays_terminal():
+    x = OrderLifecycle()
+    without_price = OrderUpdate(
+        "BINANCE", "A", "late-price", OrderStatus.FILLED, "BTCUSDT",
+        executed_quantity=0.2, side="BUY", original_quantity=0.2,
+    )
+    with_price = OrderUpdate(
+        "BINANCE", "A", "late-price", OrderStatus.FILLED, "BTCUSDT",
+        executed_quantity=0.2, average_price=50000.0, side="BUY",
+        original_quantity=0.2,
+    )
+    assert x.apply(without_price) == without_price
+    assert x.apply(with_price) == with_price
+    assert x.apply(u(OrderStatus.NEW, 0, original=0.2)) == with_price
+    assert x.get("late-price", "A", "BINANCE") == with_price
