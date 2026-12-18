@@ -165,13 +165,18 @@ class OrderRouter:
         self, account_id: str, order: OrderRequest, *,
         tenant_id: str | None = None, owner_username: str | None = None,
     ) -> dict[str, Any]:
+        managed = self.accounts.accounts.get(account_id)
+        if managed is None:
+            raise RuntimeError(f"Unknown account {account_id}")
+        # Authorize the tenant principal before risk work, market-data calls,
+        # idempotency changes, or any broker interaction.
+        self.accounts.assert_order_owner(
+            account_id, tenant_id=tenant_id, owner_username=owner_username
+        )
         self.kill_switch.assert_allowed(account_id)
         if not self.circuit_breaker.allow():
             state = self.circuit_breaker.state
             raise RuntimeError(f"execution circuit is open: {state.reason or 'broker failure'}")
-        managed = self.accounts.accounts.get(account_id)
-        if managed is None:
-            raise RuntimeError(f"Unknown account {account_id}")
 
         live = managed.adapter.account.mode.upper() == "LIVE"
 
