@@ -110,7 +110,7 @@ A first owner-scoped broker credential vault is now available. Its account state
 - `POST /my/broker-accounts` stores a user's own Binance or IBKR credentials.
 - `GET /my/broker-accounts` returns only that authenticated user's account metadata; secrets are never returned.
 - `DELETE /my/broker-accounts/{account_ref}` marks only the owner's local account record as `revoked_locally`. It does not revoke the API key at Binance/IBKR; delete or disable that key in the broker's own security settings as well.
-- Credentials are encrypted with Fernet using `GMAI_SECRET_KEY`; generate it with `python -c "from app.secret_vault import generate_secret_key; print(generate_secret_key())"`. Keep it stable and backed up securely. If it is lost, stored credentials cannot be decrypted.
+- Internal credential retrieval additionally requires an active user, an active tenant, and a matching tenant-scoped `tenant_admin` or `trader` identity; disabled users/tenants cannot load secrets. Credentials are encrypted with Fernet using `GMAI_SECRET_KEY`; generate it with `python -c "from app.secret_vault import generate_secret_key; print(generate_secret_key())"`. Keep it stable and backed up securely. If it is lost, stored credentials cannot be decrypted.
 - Only `PAPER`, `TESTNET`, and `DEMO` modes are accepted. `LIVE` is rejected.
 
 This is credential storage and ownership isolation only. These stored accounts are not yet connected to independent broker runtimes or order routing, and API key permissions are not remotely verified. Use Binance Spot Testnet keys for testing, grant only the minimum required Spot permissions, and never grant withdrawal permission. Do not onboard external customers or allow tenant users to trade yet.
