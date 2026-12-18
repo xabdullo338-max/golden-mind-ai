@@ -218,6 +218,8 @@ class TenantRuntimeRegistry:
                     account_ref=ref, tenant_id=tenant_id,
                     owner_username=owner_username, broker=account["broker"],
                     mode=account["mode"],
+                    risk_config=TenantRiskConfig(**account["risk_config"])
+                    if account.get("risk_config") else None,
                 ))
             elif account.get("status") == "revoked" and ref in self._slots:
                 snapshots.append(await self.revoke_if_registered(
