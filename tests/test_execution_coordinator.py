@@ -52,3 +52,54 @@ def test_protective_oco_created_publishes_dedicated_event():
         assert event.payload["client_order_id"] == "GMAI-OCO-BTCUSDT-1"
         assert event.payload["quantity"] == 0.01
     asyncio.run(run())
+
+
+def test_terminal_fill_price_enrichment_is_applied_once(tmp_path):
+    from app.position_engine import PositionEngine
+
+    async def run():
+        bus = EventBus()
+        q = bus.subscribe()
+        positions = PositionEngine()
+        coordinator = ExecutionCoordinator(
+            OrderLifecycle(),
+            TradingJournal(str(tmp_path / "price-enrichment.db")),
+            bus,
+            positions=positions,
+        )
+        first = OrderUpdate(
+            broker="BINANCE",
+            account_id="A",
+            client_order_id="late-price",
+            status=OrderStatus.FILLED,
+            symbol="BTCUSDT",
+            side="BUY",
+            executed_quantity=0.01,
+        )
+        await coordinator.broker_update(first)
+        assert positions.get("A", "BTCUSDT").quantity == 0.0
+
+        enriched = OrderUpdate(
+            broker="BINANCE",
+            account_id="A",
+            client_order_id="late-price",
+            status=OrderStatus.FILLED,
+            symbol="BTCUSDT",
+            side="BUY",
+            executed_quantity=0.01,
+            average_price=60000.0,
+        )
+        await coordinator.broker_update(enriched)
+        assert positions.get("A", "BTCUSDT").quantity == 0.01
+        assert positions.get("A", "BTCUSDT").average_entry == 60000.0
+
+        # Replaying the enriched terminal event must not double the position.
+        await coordinator.broker_update(enriched)
+        assert positions.get("A", "BTCUSDT").quantity == 0.01
+
+        first_event = await asyncio.wait_for(q.get(), 0.1)
+        second_event = await asyncio.wait_for(q.get(), 0.1)
+        assert first_event.payload["executed_quantity"] == 0.0
+        assert second_event.payload["executed_quantity"] == 0.01
+
+    asyncio.run(run())
