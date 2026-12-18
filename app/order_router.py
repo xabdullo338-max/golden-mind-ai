@@ -161,7 +161,10 @@ class OrderRouter:
             )
         )
 
-    async def route(self, account_id: str, order: OrderRequest) -> dict[str, Any]:
+    async def route(
+        self, account_id: str, order: OrderRequest, *,
+        tenant_id: str | None = None, owner_username: str | None = None,
+    ) -> dict[str, Any]:
         self.kill_switch.assert_allowed(account_id)
         if not self.circuit_breaker.allow():
             state = self.circuit_breaker.state
@@ -325,7 +328,9 @@ class OrderRouter:
             raise RuntimeError(decision.reason)
 
         try:
-            result = await self.accounts.order_to(account_id, order)
+            result = await self.accounts.order_to(
+                account_id, order, tenant_id=tenant_id, owner_username=owner_username
+            )
             # Persist the submission through the same coordinator used by
             # broker execution updates. This keeps journal/event history
             # complete even if the websocket update arrives later.
