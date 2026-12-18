@@ -108,5 +108,9 @@ def test_terminal_fill_accepts_late_price_enrichment_but_stays_terminal():
     )
     assert x.apply(without_price) == without_price
     assert x.apply(with_price) == with_price
-    assert x.apply(u(OrderStatus.NEW, 0, original=0.2)) == with_price
+    stale_new = OrderUpdate(
+        "BINANCE", "A", "late-price", OrderStatus.NEW, "BTCUSDT",
+        executed_quantity=0.0, original_quantity=0.2,
+    )
+    assert x.apply(stale_new) == with_price
     assert x.get("late-price", "A", "BINANCE") == with_price
