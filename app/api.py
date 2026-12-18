@@ -30,7 +30,7 @@ from .circuit_breaker import CircuitBreaker
 from .runtime import build_binance_runtime, start_binance_runtime, stop_binance_runtime
 from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
-from .storage import data_path
+from .storage import data_path, validate_worker_storage
 from .market_intelligence import MarketIntelligenceService
 from .users import DuplicateRecordError, get_user_store
 
