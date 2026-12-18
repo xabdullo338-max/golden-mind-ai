@@ -61,3 +61,27 @@ async def test_router_passes_tenant_identity_to_account_ownership_guard():
         owner_username="alice",
     )
     assert result["account_id"] == "TENANT-A"
+
+@pytest.mark.asyncio
+async def test_router_installs_only_the_selected_accounts_risk_profile():
+    from app.tenant_runtime import TenantRiskConfig
+    from app.risk_engine import RiskEngine
+
+    manager = AccountManager()
+    profile = TenantRiskConfig(max_total_exposure_pct=12.0)
+    manager.register(
+        Fake("TENANT-RISK"), tenant_id="tenant-a",
+        owner_username="alice", risk_config=profile,
+    )
+    engine = RiskEngine()
+    router = OrderRouter(manager, risk_engine=engine)
+    with pytest.raises(RuntimeError, match="risk snapshot"):
+        await router.route(
+            "TENANT-RISK",
+            OrderRequest(
+                "tenant-risk-route-001", "BTCUSDT", OrderSide.BUY, 0.01,
+                metadata={"current_price": 100.0},
+            ),
+            tenant_id="tenant-a", owner_username="alice",
+        )
+    assert engine._account_profiles["TENANT-RISK"] == profile
