@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 from .brokers.base import BrokerAdapter
 from .order_models import OrderRequest
+from .tenant_runtime import TenantRiskConfig
 
 @dataclass
 class ManagedAccount:
@@ -9,6 +10,7 @@ class ManagedAccount:
     enabled: bool = True
     tenant_id: str | None = None
     owner_username: str | None = None
+    risk_config: TenantRiskConfig | None = None
 
 class AccountManager:
     def __init__(self):
@@ -17,6 +19,7 @@ class AccountManager:
     def register(
         self, adapter: BrokerAdapter, *, tenant_id: str | None = None,
         owner_username: str | None = None,
+        risk_config: TenantRiskConfig | None = None,
     ):
         account_id = adapter.account.account_id
         if account_id in self.accounts:
@@ -27,8 +30,10 @@ class AccountManager:
             raise ValueError("tenant_id and owner_username must be provided together")
         if tenant is not None and (len(tenant) > 100 or len(owner or "") > 80):
             raise ValueError("account owner identity is invalid")
+        if risk_config is not None and not isinstance(risk_config, TenantRiskConfig):
+            raise ValueError("risk_config must be a validated TenantRiskConfig")
         self.accounts[account_id] = ManagedAccount(
-            adapter, tenant_id=tenant, owner_username=owner
+            adapter, tenant_id=tenant, owner_username=owner, risk_config=risk_config
         )
 
     def enable(self, account_id: str):
@@ -59,7 +64,8 @@ class AccountManager:
              "mode": m.adapter.account.mode,
              "enabled": m.enabled,
              "tenant_id": m.tenant_id,
-             "owner_username": m.owner_username}
+             "owner_username": m.owner_username,
+             "risk_config": m.risk_config}
             for m in self.accounts.values()
         ]
 
