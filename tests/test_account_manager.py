@@ -52,3 +52,50 @@ async def test_targeted_order():
     assert result["account_id"] == "IBKR-01"
     assert len(a.orders) == 0
     assert len(b.orders) == 1
+
+
+@pytest.mark.asyncio
+async def test_tenant_owned_account_requires_exact_owner_and_tenant():
+    manager = AccountManager()
+    adapter = FakeAdapter("TENANT-A-BINANCE", "BINANCE")
+    manager.register(adapter, tenant_id="tenant-a", owner_username="alice")
+    order = OrderRequest("tenant-owned-001", "BTCUSDT", OrderSide.BUY, 0.01)
+
+    with pytest.raises(PermissionError, match="not owned"):
+        await manager.order_to(
+            "TENANT-A-BINANCE", order,
+            tenant_id="tenant-a", owner_username="bob",
+        )
+    with pytest.raises(PermissionError, match="not owned"):
+        await manager.order_to(
+            "TENANT-A-BINANCE", order,
+            tenant_id="tenant-b", owner_username="alice",
+        )
+    with pytest.raises(PermissionError, match="not owned"):
+        await manager.order_to("TENANT-A-BINANCE", order)
+
+    assert adapter.orders == []
+
+
+@pytest.mark.asyncio
+async def test_tenant_owned_account_accepts_only_matching_principal():
+    manager = AccountManager()
+    adapter = FakeAdapter("TENANT-A-BINANCE", "BINANCE")
+    manager.register(adapter, tenant_id="tenant-a", owner_username="alice")
+    order = OrderRequest("tenant-owned-002", "BTCUSDT", OrderSide.BUY, 0.01)
+
+    result = await manager.order_to(
+        "TENANT-A-BINANCE", order,
+        tenant_id="tenant-a", owner_username="alice",
+    )
+    assert result["account_id"] == "TENANT-A-BINANCE"
+    assert len(adapter.orders) == 1
+
+
+def test_account_owner_fields_must_be_provided_together():
+    manager = AccountManager()
+    with pytest.raises(ValueError, match="provided together"):
+        manager.register(
+            FakeAdapter("INVALID-OWNER", "BINANCE"),
+            tenant_id="tenant-a",
+        )
