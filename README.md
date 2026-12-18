@@ -109,7 +109,7 @@ Tenant admins do not receive the global `admin` or `super_admin` scopes. Local d
 A first owner-scoped broker credential vault is now available:
 - `POST /my/broker-accounts` stores a user's own Binance or IBKR credentials.
 - `GET /my/broker-accounts` returns only that authenticated user's account metadata; secrets are never returned.
-- `DELETE /my/broker-accounts/{account_ref}` revokes only the owner's account record.
+- `DELETE /my/broker-accounts/{account_ref}` disconnects only the owner's local account record. It does not revoke the API key at Binance/IBKR; delete or disable that key in the broker's own security settings as well.
 - Credentials are encrypted with Fernet using `GMAI_SECRET_KEY`; generate it with `python -c "from app.secret_vault import generate_secret_key; print(generate_secret_key())"`. Keep it stable and backed up securely. If it is lost, stored credentials cannot be decrypted.
 - Only `PAPER`, `TESTNET`, and `DEMO` modes are accepted. `LIVE` is rejected.
 
