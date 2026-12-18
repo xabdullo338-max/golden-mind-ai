@@ -66,3 +66,77 @@ def test_missing_encryption_key_fails_closed(tmp_path, monkeypatch):
             tenant_id="tenant-a", owner_username="alice", broker="BINANCE",
             api_key="key", api_secret="secret", mode="TESTNET",
         )
+
+
+
+def _tenant_token(username, role, tenant_id="tenant-a", token_version=0):
+    from app.auth import create_access_token, role_scopes
+    return create_access_token(
+        username, role_scopes(role), role=role, tenant_id=tenant_id,
+        token_version=token_version,
+    )
+
+
+def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import app.api as api
+    import app.auth as auth
+    from app.users import UserStore
+
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    monkeypatch.setenv("GMAI_SECRET_KEY", Fernet.generate_key().decode())
+    identities = UserStore(str(tmp_path / "identities.db"))
+    identities.create_tenant("tenant-a", "Tenant A", actor="root")
+    identities.create_user("alice", "alice-long-password-123", "trader", tenant_id="tenant-a")
+    identities.create_user("bob", "bob-long-password-123", "trader", tenant_id="tenant-a")
+    monkeypatch.setattr(auth, "get_user_store", lambda: identities)
+    account_store = BrokerAccountStore(path=str(tmp_path / "broker-accounts.db"))
+    monkeypatch.setattr(api, "_broker_account_store", lambda: account_store)
+
+    client = TestClient(api.app)
+    alice = {"Authorization": f"Bearer {_tenant_token('alice', 'trader')}"}
+    bob = {"Authorization": f"Bearer {_tenant_token('bob', 'trader')}"}
+
+    created = client.post(
+        "/my/broker-accounts", headers=alice,
+        json={"broker": "BINANCE", "api_key": "alice-key", "api_secret": "alice-secret", "mode": "TESTNET"},
+    )
+    assert created.status_code == 201
+    account_ref = created.json()["account_ref"]
+    assert "api_key" not in created.text
+    assert "api_secret" not in created.text
+
+    assert client.get("/my/broker-accounts", headers=alice).json()["accounts"][0]["account_ref"] == account_ref
+    assert client.get("/my/broker-accounts", headers=bob).json()["accounts"] == []
+    assert client.delete(f"/my/broker-accounts/{account_ref}", headers=bob).status_code == 404
+    assert client.delete(f"/my/broker-accounts/{account_ref}", headers=alice).status_code == 200
+
+
+def test_api_rejects_live_mode_and_viewer_cannot_add_account(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import app.api as api
+    import app.auth as auth
+    from app.users import UserStore
+
+    monkeypatch.setenv("GMAI_JWT_SECRET", "test-secret-for-golden-mind-ai-auth-tests-32bytes")
+    identities = UserStore(str(tmp_path / "identities.db"))
+    identities.create_tenant("tenant-a", "Tenant A", actor="root")
+    identities.create_user("viewer-a", "viewer-long-password-123", "viewer", tenant_id="tenant-a")
+    monkeypatch.setattr(auth, "get_user_store", lambda: identities)
+    account_store = BrokerAccountStore(path=str(tmp_path / "broker-accounts.db"))
+    monkeypatch.setattr(api, "_broker_account_store", lambda: account_store)
+
+    client = TestClient(api.app)
+    viewer = {"Authorization": f"Bearer {_tenant_token('viewer-a', 'viewer')}"}
+    denied = client.post(
+        "/my/broker-accounts", headers=viewer,
+        json={"broker": "BINANCE", "api_key": "key", "api_secret": "secret", "mode": "PAPER"},
+    )
+    assert denied.status_code == 403
+
+    trader = {"Authorization": f"Bearer {_tenant_token('viewer-a', 'viewer')}"}
+    live = client.post(
+        "/my/broker-accounts", headers=trader,
+        json={"broker": "BINANCE", "api_key": "key", "api_secret": "secret", "mode": "LIVE"},
+    )
+    assert live.status_code == 422
