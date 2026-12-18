@@ -158,7 +158,9 @@ def test_api_only_exposes_metadata_and_owner_can_revoke(monkeypatch, tmp_path):
     assert client.get("/my/broker-accounts", headers=alice).json()["accounts"][0]["account_ref"] == account_ref
     assert client.get("/my/broker-accounts", headers=bob).json()["accounts"] == []
     assert client.delete(f"/my/broker-accounts/{account_ref}", headers=bob).status_code == 404
-    assert client.delete(f"/my/broker-accounts/{account_ref}", headers=alice).status_code == 200
+    revoked = client.delete(f"/my/broker-accounts/{account_ref}", headers=alice)
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked_locally"
 
 
 def test_api_rejects_binance_account_without_secret(monkeypatch, tmp_path):
