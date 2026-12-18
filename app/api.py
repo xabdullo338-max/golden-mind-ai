@@ -118,6 +118,8 @@ async def _reconciliation_loop() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global runtime, strategy_task, reconciliation_task, strategy_runner
+    # A perpetual worker must never rely on serverless /tmp or an implicit local path.
+    validate_worker_storage(settings.run_trading_worker)
     if settings.trading_mode.upper() in {"PAPER", "TESTNET", "LIVE"}:
         runtime = build_binance_runtime(
             settings, accounts, portfolio_state, event_bus, journal,
