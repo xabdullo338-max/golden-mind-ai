@@ -170,13 +170,14 @@ class TenantRuntimeRegistry:
             )
         expected = (
             tenant_id.strip(), owner_username.strip(), broker.strip().upper(),
-            mode.strip().upper(), risk_config or TenantRiskConfig(),
+            mode.strip().upper(),
         )
         actual = (
             existing.account.tenant_id, existing.account.owner_username,
             existing.account.broker, existing.account.mode,
-            existing.account.risk_config,
         )
+        if risk_config is not None and existing.account.risk_config != risk_config:
+            raise PermissionError("stored broker account risk profile does not match runtime profile")
         if expected != actual:
             raise PermissionError("stored broker account metadata does not match runtime owner")
         if existing.state == RuntimeState.REVOKED:
