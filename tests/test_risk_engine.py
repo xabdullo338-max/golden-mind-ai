@@ -85,3 +85,72 @@ def test_position_size_is_risk_bounded():
     engine = RiskEngine(max_risk_per_trade_pct=1.0, max_notional_pct=50.0)
     qty = engine.position_size(equity=1000.0, entry_price=100.0, stop_price=95.0)
     assert qty == pytest.approx(2.0)
+
+
+def test_per_account_risk_profiles_are_isolated():
+    from app.tenant_runtime import TenantRiskConfig
+
+    engine = RiskEngine(
+        max_risk_per_trade_pct=1.0,
+        max_daily_loss_pct=5.0,
+        max_notional_pct=100.0,
+        max_total_exposure_pct=100.0,
+        max_open_positions=10,
+    )
+    engine.configure_account_profile(
+        "A", TenantRiskConfig(daily_loss_limit_pct=0.5, max_trades_per_hour=1)
+    )
+    engine.configure_account_profile(
+        "B", TenantRiskConfig(daily_loss_limit_pct=1.5, max_trades_per_hour=3)
+    )
+
+    blocked_a = engine.check(
+        order(), snapshot(account_id="A", daily_loss_pct=0.6), current_price=100.0
+    )
+    allowed_b = engine.check(
+        order(), snapshot(account_id="B", daily_loss_pct=0.6), current_price=100.0
+    )
+    assert not blocked_a.allowed
+    assert "daily loss" in blocked_a.reason
+    assert allowed_b.allowed
+
+    engine.record_order_accepted("A")
+    hourly_a = engine.check(
+        order(), snapshot(account_id="A"), current_price=100.0
+    )
+    hourly_b = engine.check(
+        order(), snapshot(account_id="B"), current_price=100.0
+    )
+    assert not hourly_a.allowed
+    assert "hourly" in hourly_a.reason
+    assert hourly_b.allowed
+
+
+def test_per_account_position_and_trade_risk_limits_are_enforced():
+    from app.tenant_runtime import TenantRiskConfig
+
+    engine = RiskEngine(
+        max_risk_per_trade_pct=1.0,
+        max_notional_pct=100.0,
+        max_total_exposure_pct=100.0,
+    )
+    engine.configure_account_profile(
+        "A", TenantRiskConfig(risk_per_trade_pct=0.1, max_position_pct=2.0)
+    )
+    oversized = engine.check(
+        order(qty=0.5), snapshot(account_id="A"), current_price=100.0
+    )
+    risky = engine.check(
+        order(qty=0.1), snapshot(account_id="A"), current_price=100.0,
+        stop_price=98.0,
+    )
+    assert not oversized.allowed
+    assert "position notional" in oversized.reason
+    assert not risky.allowed
+    assert "risk per trade" in risky.reason
+
+
+def test_invalid_account_risk_profile_cannot_be_installed():
+    engine = RiskEngine()
+    with pytest.raises(ValueError):
+        engine.configure_account_profile("A", {"max_position_pct": 999})
