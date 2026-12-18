@@ -23,3 +23,17 @@ async def test_router_blocks_killed_account():
     router = OrderRouter(manager, kill)
     with pytest.raises(RuntimeError):
         await router.route("A", OrderRequest("x", "BTCUSDT", OrderSide.BUY, 0.01))
+
+@pytest.mark.asyncio
+async def test_router_broadcast_is_disabled_to_prevent_cross_account_orders():
+    manager = AccountManager()
+    first = Fake("A")
+    second = Fake("B")
+    manager.register(first)
+    manager.register(second)
+    router = OrderRouter(manager)
+    order = OrderRequest("broadcast-blocked", "BTCUSDT", OrderSide.BUY, 0.01)
+
+    with pytest.raises(RuntimeError, match="Broadcast orders are disabled"):
+        await router.broadcast(order)
+
