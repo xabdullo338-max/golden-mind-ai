@@ -26,6 +26,8 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
         mode="TESTNET",
     )
     assert len(store.list_accounts(tenant_id=tenant, owner_username=owner)) == 1
+    assert created["status"] == "stored"
+    assert store.list_accounts(tenant_id=tenant, owner_username=owner)[0]["status"] == "stored"
     assert store.list_accounts(tenant_id=tenant, owner_username=other) == []
     assert store.get_credentials(
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=other
