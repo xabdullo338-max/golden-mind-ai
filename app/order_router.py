@@ -173,6 +173,8 @@ class OrderRouter:
         self.accounts.assert_order_owner(
             account_id, tenant_id=tenant_id, owner_username=owner_username
         )
+        if self.risk_engine is not None and managed.risk_config is not None:
+            self.risk_engine.configure_account_profile(account_id, managed.risk_config)
         self.kill_switch.assert_allowed(account_id)
         if not self.circuit_breaker.allow():
             state = self.circuit_breaker.state
