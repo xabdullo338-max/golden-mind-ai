@@ -495,13 +495,25 @@ async def revoke_my_broker_account(
     user: dict = Depends(require_scope("read")),
 ):
     tenant_id, username = _require_personal_broker_access(user, write=True)
+    store = _broker_account_store()
+    # Check owner-scoped persistence before consulting the in-memory runtime
+    # registry. Otherwise a different tenant user can distinguish an account
+    # registered by someone else through a runtime PermissionError (409).
+    owned_refs = {
+        item["account_ref"]
+        for item in store.list_accounts(
+            tenant_id=tenant_id, owner_username=username
+        )
+    }
+    if account_ref not in owned_refs:
+        raise HTTPException(status_code=404, detail="Broker account not found")
     try:
         await tenant_runtime_registry.revoke_if_registered(
             account_ref, tenant_id=tenant_id, owner_username=username
         )
     except (PermissionError, RuntimeError) as exc:
         raise HTTPException(status_code=409, detail="Runtime could not be safely stopped; broker account was not revoked") from exc
-    revoked = _broker_account_store().delete_account(
+    revoked = store.delete_account(
         account_ref=account_ref, tenant_id=tenant_id, owner_username=username
     )
     if not revoked:
