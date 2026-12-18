@@ -122,6 +122,7 @@ def test_api_rejects_live_mode_and_viewer_cannot_add_account(monkeypatch, tmp_pa
     identities = UserStore(str(tmp_path / "identities.db"))
     identities.create_tenant("tenant-a", "Tenant A", actor="root")
     identities.create_user("viewer-a", "viewer-long-password-123", "viewer", tenant_id="tenant-a")
+    identities.create_user("trader-a", "trader-long-password-123", "trader", tenant_id="tenant-a")
     monkeypatch.setattr(auth, "get_user_store", lambda: identities)
     account_store = BrokerAccountStore(path=str(tmp_path / "broker-accounts.db"))
     monkeypatch.setattr(api, "_broker_account_store", lambda: account_store)
@@ -134,7 +135,7 @@ def test_api_rejects_live_mode_and_viewer_cannot_add_account(monkeypatch, tmp_pa
     )
     assert denied.status_code == 403
 
-    trader = {"Authorization": f"Bearer {_tenant_token('viewer-a', 'viewer')}"}
+    trader = {"Authorization": f"Bearer {_tenant_token('trader-a', 'trader')}"}
     live = client.post(
         "/my/broker-accounts", headers=trader,
         json={"broker": "BINANCE", "api_key": "key", "api_secret": "secret", "mode": "LIVE"},
