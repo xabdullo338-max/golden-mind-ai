@@ -463,7 +463,7 @@ async def revoke_my_broker_account(
     )
     if not revoked:
         raise HTTPException(status_code=404, detail="Broker account not found")
-    return {"status": "revoked", "account_ref": account_ref}
+    return {"status": "disconnected", "account_ref": account_ref}
 
 
 @app.get("/accounts")
