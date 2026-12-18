@@ -180,3 +180,88 @@ async def test_sync_revoked_account_stops_existing_runtime():
     )
     assert snapshots[0]["state"] == RuntimeState.REVOKED.value
     assert created[0].stopped == 1
+
+
+
+def test_tenant_risk_profile_enforces_hard_ceilings_and_order_limits():
+    from app.tenant_runtime import TenantRiskConfig
+
+    profile = TenantRiskConfig()
+    assert profile.risk_budget(1000) == 2.5
+    assert profile.validate_order(balance=1000, notional=200)[0] is True
+    assert profile.validate_order(balance=1000, notional=300) == (
+        False, "Position exceeds per-account limit"
+    )
+    assert profile.validate_order(
+        balance=1000, notional=100, current_exposure_pct=45
+    ) == (False, "Total exposure exceeds per-account limit")
+    assert profile.validate_order(
+        balance=1000, notional=100, daily_loss_pct=1.5
+    ) == (False, "Per-account daily loss limit reached")
+    assert profile.validate_order(
+        balance=1000, notional=100, open_positions=3
+    ) == (False, "Per-account open position limit reached")
+    assert profile.validate_order(
+        balance=1000, notional=100, consecutive_losses=4
+    ) == (False, "Per-account consecutive loss limit reached")
+    assert profile.validate_order(
+        balance=1000, notional=100, trades_last_hour=100
+    ) == (False, "Per-account hourly trade limit reached")
+    assert profile.validate_order(balance=float("nan"), notional=100)[0] is False
+
+
+def test_tenant_risk_profile_cannot_relax_global_safety_limits():
+    from app.tenant_runtime import TenantRiskConfig
+
+    with pytest.raises(ValueError, match="daily_loss_limit_pct"):
+        TenantRiskConfig(daily_loss_limit_pct=1.6)
+    with pytest.raises(ValueError, match="max_total_exposure_pct"):
+        TenantRiskConfig(max_total_exposure_pct=50.1)
+    with pytest.raises(ValueError, match="max_trades_per_hour"):
+        TenantRiskConfig(max_trades_per_hour=101)
+    with pytest.raises(ValueError, match="risk_per_trade_pct"):
+        TenantRiskConfig(risk_per_trade_pct=0.5)
+
+
+@pytest.mark.asyncio
+async def test_risk_profile_is_account_scoped_and_cannot_change_while_running():
+    from app.tenant_runtime import TenantRiskConfig
+
+    seen = []
+
+    async def factory(account):
+        seen.append(account)
+        return FakeRuntime()
+
+    registry = TenantRuntimeRegistry(factory)
+    for ref, owner in (("risk-a", "alice"), ("risk-b", "bob")):
+        registry.register(
+            account_ref=ref, tenant_id="tenant-risk", owner_username=owner,
+            broker="BINANCE", mode="PAPER",
+        )
+    tighter = TenantRiskConfig(
+        risk_per_trade_pct=0.1, max_position_pct=10,
+        daily_loss_limit_pct=0.5, max_total_exposure_pct=20,
+        max_open_positions=1, max_consecutive_losses=2,
+        max_trades_per_hour=20,
+    )
+    configured = registry.configure_risk(
+        "risk-a", tenant_id="tenant-risk", owner_username="alice",
+        risk_config=tighter,
+    )
+    assert configured["risk_config"]["max_total_exposure_pct"] == 20
+    assert registry.snapshot(
+        "risk-b", tenant_id="tenant-risk", owner_username="bob"
+    )["risk_config"]["max_total_exposure_pct"] == 50
+    with pytest.raises(PermissionError, match="not owned"):
+        registry.configure_risk(
+            "risk-a", tenant_id="tenant-risk", owner_username="bob",
+            risk_config=tighter,
+        )
+    await registry.start("risk-a", tenant_id="tenant-risk", owner_username="alice")
+    assert seen[0].risk_config == tighter
+    with pytest.raises(RuntimeError, match="stop the account runtime"):
+        registry.configure_risk(
+            "risk-a", tenant_id="tenant-risk", owner_username="alice",
+            risk_config=TenantRiskConfig(),
+        )
