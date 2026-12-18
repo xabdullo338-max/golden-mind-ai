@@ -265,3 +265,18 @@ async def test_risk_profile_is_account_scoped_and_cannot_change_while_running():
             "risk-a", tenant_id="tenant-risk", owner_username="alice",
             risk_config=TenantRiskConfig(),
         )
+
+
+
+def test_tenant_risk_profile_rejects_boolean_and_non_numeric_values():
+    from app.tenant_runtime import TenantRiskConfig
+
+    with pytest.raises(ValueError, match="finite numbers"):
+        TenantRiskConfig(risk_per_trade_pct=True)
+    with pytest.raises(ValueError, match="max_open_positions"):
+        TenantRiskConfig(max_open_positions=1.5)
+    with pytest.raises(ValueError, match="max_trades_per_hour"):
+        TenantRiskConfig(max_trades_per_hour=True)
+    assert TenantRiskConfig().validate_order(
+        balance=True, notional=10
+    )[0] is False
