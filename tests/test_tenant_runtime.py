@@ -113,3 +113,44 @@ def test_list_owned_never_includes_other_users_accounts():
         )
     rows = registry.list_owned(tenant_id="tenant-a", owner_username="alice")
     assert [row["account_ref"] for row in rows] == ["a"]
+
+
+
+@pytest.mark.asyncio
+async def test_ensure_registered_is_idempotent_and_does_not_start_runtime():
+    registry = TenantRuntimeRegistry()
+    args = dict(
+        account_ref="stored-1", tenant_id="tenant-x", owner_username="eve",
+        broker="BINANCE", mode="TESTNET",
+    )
+    first = registry.ensure_registered(**args)
+    second = registry.ensure_registered(**args)
+    assert first["state"] == second["state"] == RuntimeState.DISABLED.value
+    assert len(registry.list_owned(tenant_id="tenant-x", owner_username="eve")) == 1
+
+
+def test_ensure_registered_rejects_changed_owner_or_broker_metadata():
+    registry = TenantRuntimeRegistry()
+    registry.ensure_registered(
+        account_ref="stored-2", tenant_id="tenant-x", owner_username="eve",
+        broker="BINANCE", mode="PAPER",
+    )
+    with pytest.raises(PermissionError, match="metadata"):
+        registry.ensure_registered(
+            account_ref="stored-2", tenant_id="tenant-x", owner_username="mallory",
+            broker="BINANCE", mode="PAPER",
+        )
+
+
+@pytest.mark.asyncio
+async def test_sync_owned_accounts_registers_stored_and_revokes_revoked():
+    registry = TenantRuntimeRegistry()
+    items = await registry.sync_owned_accounts(
+        [
+            {"account_ref": "s1", "status": "stored", "broker": "BINANCE", "mode": "PAPER"},
+            {"account_ref": "s2", "status": "revoked", "broker": "IBKR", "mode": "DEMO"},
+        ],
+        tenant_id="tenant-x", owner_username="eve",
+    )
+    assert [item["account_ref"] for item in items] == ["s1"]
+    assert items[0]["state"] == RuntimeState.DISABLED.value
