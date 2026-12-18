@@ -149,6 +149,26 @@ class BrokerAccountStore:
                     (event_id,tenant_id,owner_username,account_ref,broker,mode,action,created_at)
                     VALUES(?,?,?,?,?,?,?,?)""", audit_values,
                 )
+            default_profile = json.dumps({
+                "risk_per_trade_pct": 0.25, "max_position_pct": 25.0,
+                "daily_loss_limit_pct": 1.5, "max_total_exposure_pct": 50.0,
+                "max_open_positions": 3, "max_consecutive_losses": 4,
+                "max_trades_per_hour": 100,
+            }, sort_keys=True, separators=(",", ":"))
+            if self.dsn:
+                db.execute(
+                    """INSERT INTO broker_account_risk_profiles
+                    (account_ref,tenant_id,owner_username,config_json,updated_at)
+                    VALUES(%s,%s,%s,%s,%s)""",
+                    (account_ref, tenant, owner, default_profile, created_at),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO broker_account_risk_profiles
+                    (account_ref,tenant_id,owner_username,config_json,updated_at)
+                    VALUES(?,?,?,?,?)""",
+                    (account_ref, tenant, owner, default_profile, created_at),
+                )
         return {
             "account_ref": account_ref, "broker": broker_name,
             "mode": account_mode, "status": "stored",
