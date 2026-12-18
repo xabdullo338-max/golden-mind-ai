@@ -32,6 +32,10 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
     assert len(store.list_accounts(tenant_id=tenant, owner_username=owner)) == 1
     assert created["status"] == "stored"
     assert store.list_accounts(tenant_id=tenant, owner_username=owner)[0]["status"] == "stored"
+    stored_events = store.list_audit(tenant_id=tenant, owner_username=owner)
+    assert len(stored_events) == 1
+    assert stored_events[0]["action"] == "account.stored"
+    assert store.list_audit(tenant_id=tenant, owner_username=other) == []
     assert store.list_accounts(tenant_id=tenant, owner_username=other) == []
     assert store.get_credentials(
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=other,
@@ -45,6 +49,11 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
     assert store.delete_account(
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
     )
+    audit_events = store.list_audit(tenant_id=tenant, owner_username=owner)
+    assert {event["action"] for event in audit_events} == {
+        "account.stored", "account.revoked_locally"
+    }
+    assert all("api_key" not in event and "api_secret" not in event for event in audit_events)
     assert store.get_credentials(
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner,
         identity_store=identities,
