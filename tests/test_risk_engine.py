@@ -108,7 +108,7 @@ def test_per_account_risk_profiles_are_isolated():
         order(), snapshot(account_id="A", equity=994.0), current_price=100.0
     )
     allowed_b = engine.check(
-        order(), snapshot(account_id="B", daily_loss_pct=0.6), current_price=100.0
+        order(), snapshot(account_id="B", equity=994.0), current_price=100.0
     )
     assert not blocked_a.allowed
     assert "daily loss" in blocked_a.reason
