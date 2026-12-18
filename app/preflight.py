@@ -49,10 +49,12 @@ def validate_runtime_preflight(settings: Any) -> PreflightResult:
             errors.append("LIVE mode requires Binance API credentials")
 
     if mode == "TESTNET":
-        checks["sandbox_endpoint"] = "testnet.binance.vision" in str(
-            getattr(settings, "binance_base_url", "")
-        ).lower()
+        testnet_url = urlparse(str(getattr(settings, "binance_base_url", "")))
+        checks["sandbox_endpoint"] = (
+            testnet_url.scheme == "https"
+            and testnet_url.hostname == "testnet.binance.vision"
+        )
         if not checks["sandbox_endpoint"]:
-            errors.append("TESTNET mode requires Binance TESTNET endpoint")
+            errors.append("TESTNET mode requires the official HTTPS Binance Spot Testnet host")
 
     return PreflightResult(not errors, checks, tuple(errors))
