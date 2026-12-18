@@ -58,3 +58,36 @@ def test_postgres_broker_credentials_are_owner_scoped_and_revocable(store):
         account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner,
         identity_store=identities,
     ) is None
+
+
+def test_postgres_risk_profiles_are_persisted_and_owner_scoped(store):
+    from app.tenant_runtime import TenantRiskConfig
+
+    tenant = "risk-" + uuid.uuid4().hex[:12]
+    owner = "owner-" + uuid.uuid4().hex[:12]
+    created = store.add_account(
+        tenant_id=tenant, owner_username=owner, broker="BINANCE",
+        api_key="pg-risk-key", api_secret="pg-risk-secret", mode="TESTNET",
+    )
+    profile = TenantRiskConfig(
+        risk_per_trade_pct=0.1, max_position_pct=10,
+        daily_loss_limit_pct=0.5, max_total_exposure_pct=20,
+        max_open_positions=1, max_consecutive_losses=2, max_trades_per_hour=20,
+    )
+    saved = store.save_risk_profile(
+        account_ref=created["account_ref"], tenant_id=tenant,
+        owner_username=owner, config=profile,
+    )
+    assert saved["max_total_exposure_pct"] == 20
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
+    ) == saved
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username="someone-else"
+    ) is None
+    assert store.delete_account(
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
+    )
+    assert store.get_risk_profile(
+        account_ref=created["account_ref"], tenant_id=tenant, owner_username=owner
+    ) is None
