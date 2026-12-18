@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+
 
 class OrderStatus(str, Enum):
     NEW = "NEW"
@@ -12,6 +12,7 @@ class OrderStatus(str, Enum):
     REJECTED = "REJECTED"
     EXPIRED = "EXPIRED"
     UNKNOWN = "UNKNOWN"
+
 
 @dataclass(frozen=True)
 class OrderUpdate:
@@ -37,6 +38,8 @@ class OrderUpdate:
     def __post_init__(self):
         if self.executed_quantity < 0:
             raise ValueError("executed_quantity cannot be negative")
+        if self.average_price is not None and self.average_price <= 0:
+            raise ValueError("average_price must be positive")
         if self.last_fill_quantity is not None and self.last_fill_quantity < 0:
             raise ValueError("last_fill_quantity cannot be negative")
         if self.last_fill_price is not None and self.last_fill_price <= 0:
@@ -46,9 +49,16 @@ class OrderUpdate:
         if self.original_quantity is not None and self.executed_quantity > self.original_quantity + 1e-10:
             raise ValueError("executed_quantity cannot exceed original_quantity")
 
+
 class OrderLifecycle:
     """Tracks monotonic broker order state without assuming broker-specific payloads."""
-    _terminal = {OrderStatus.FILLED, OrderStatus.CANCELED, OrderStatus.REJECTED, OrderStatus.EXPIRED}
+
+    _terminal = {
+        OrderStatus.FILLED,
+        OrderStatus.CANCELED,
+        OrderStatus.REJECTED,
+        OrderStatus.EXPIRED,
+    }
     _rank = {
         OrderStatus.UNKNOWN: 0,
         OrderStatus.NEW: 1,
@@ -70,18 +80,29 @@ class OrderLifecycle:
         key = self._key(update)
         current = self._orders.get(key)
         if current and current.status in self._terminal:
+            # Terminal order states stay terminal. However, some broker streams
+            # deliver the final average/last-fill price in a later enrichment
+            # event. Accept metadata enrichment only for the same terminal
+            # status and identical cumulative quantity; never reopen an order.
+            same_terminal_fact = (
+                update.status == current.status
+                and abs(update.executed_quantity - current.executed_quantity) <= 1e-10
+            )
+            adds_price = (
+                (current.average_price is None and update.average_price is not None)
+                or (current.last_fill_price is None and update.last_fill_price is not None)
+            )
+            if same_terminal_fact and adds_price:
+                self._orders[key] = update
+                return update
             return current
+
         if current:
             current_rank = self._rank[current.status]
             incoming_rank = self._rank[update.status]
-            # Broker streams can deliver delayed NEW/PARTIALLY_FILLED events
-            # after a newer state. Never let an older lifecycle state regress.
             if incoming_rank < current_rank:
                 return current
 
-            # PARTIALLY_FILLED has the same lifecycle rank, but execution
-            # quantity is also monotonic. A delayed broker event must never
-            # erase fills already observed by the runtime.
             if (
                 current.status == OrderStatus.PARTIALLY_FILLED
                 and update.status == OrderStatus.PARTIALLY_FILLED
@@ -98,8 +119,12 @@ class OrderLifecycle:
         self._orders[key] = update
         return update
 
-    def get(self, client_order_id: str, account_id: str | None = None,
-            broker: str | None = None) -> OrderUpdate | None:
+    def get(
+        self,
+        client_order_id: str,
+        account_id: str | None = None,
+        broker: str | None = None,
+    ) -> OrderUpdate | None:
         if account_id is not None and broker is not None:
             return self._orders.get((broker.upper(), account_id, client_order_id))
         matches = [u for k, u in self._orders.items() if k[2] == client_order_id]
