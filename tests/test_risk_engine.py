@@ -114,7 +114,7 @@ def test_per_account_risk_profiles_are_isolated():
     assert "daily loss" in blocked_a.reason
     assert allowed_b.allowed
 
-    engine.record_order_accepted("A")
+    assert engine.reserve_order_slot("A") is not None
     hourly_a = engine.check(
         order(), snapshot(account_id="A"), current_price=100.0
     )
