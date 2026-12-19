@@ -112,3 +112,20 @@ async def test_pending_store_failure_writes_independent_durable_freeze(tmp_path)
             "A", OrderRequest("new-after-restart", "BTCUSDT", OrderSide.BUY, 0.01)
         )
     assert adapter.place_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_broker_recovery_does_not_clear_manual_freeze_after_persistence_failure(tmp_path):
+    store = AccountFreezeStore(str(tmp_path / "manual-freeze.db"))
+    store.freeze("A", "accepted order could not be durably recorded", manual_clear_required=True)
+    accounts = AccountManager()
+    accounts.register(AcceptedAdapter())
+    kill = KillSwitch()
+    kill.disable_account("A")
+    safety = EmergencySafetySystem(accounts, kill, account_freezes=store)
+
+    await safety.recover_account("A", reason="ordinary broker snapshot reconciled")
+
+    assert store.is_frozen("A")
+    assert store.requires_manual_clear("A")
+    assert safety.is_frozen("A")
