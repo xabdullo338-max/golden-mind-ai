@@ -336,6 +336,14 @@ class OrderRouter:
                 raise RuntimeError(
                     "duplicate client order id: order already known to lifecycle"
                 )
+        if self.pending_orders is not None:
+            pending = self.pending_orders.list_account(
+                account_id, managed.adapter.account.broker
+            )
+            if any(item.client_order_id == order.client_order_id for item in pending):
+                raise RuntimeError(
+                    "duplicate client order id: broker outcome is pending reconciliation"
+                )
         decision = self.idempotency.check_and_mark(key)
         if not decision.allowed:
             raise RuntimeError(decision.reason)
@@ -370,13 +378,16 @@ class OrderRouter:
             self.circuit_breaker.record_success()
             return result
         except Exception as exc:
-            self.idempotency.forget(key)
+            uncertain_outcome = broker_accepted or self._is_broker_failure(exc)
+            # Keep idempotency state for uncertain outcomes. A retry must not
+            # submit a second order while broker reconciliation is outstanding.
+            if not uncertain_outcome:
+                self.idempotency.forget(key)
             # Keep the slot for broker/network uncertainty: the order may have
-            # reached the exchange. Release only on a definitive local rejection.
+            # reached the exchange. Release only on a definitive rejection.
             if (
                 self.risk_engine is not None
-                and not broker_accepted
-                and not self._is_broker_failure(exc)
+                and not uncertain_outcome
             ):
                 self.risk_engine.release_order_slot(account_id, reservation_token or "")
             # Only broker/network uncertainty should trip the execution circuit.
@@ -387,17 +398,16 @@ class OrderRouter:
             # A timeout is not equivalent to a broker rejection: the request may
             # have reached Binance and the response may simply have been lost.
             # Persist the identity so recovery can ask the broker for truth.
-            if self.pending_orders is not None and (
-                "timeout" in str(exc).lower() or "timed out" in str(exc).lower()
-            ):
-                self.pending_orders.mark(PendingOrder(
-                    broker=managed.adapter.account.broker,
-                    account_id=account_id,
-                    client_order_id=order.client_order_id,
-                    symbol=order.symbol,
-                    side=order.side.value,
-                    quantity=order.quantity,
-                ))
+            if uncertain_outcome:
+                if self.pending_orders is not None:
+                    self.pending_orders.mark(PendingOrder(
+                        broker=managed.adapter.account.broker,
+                        account_id=account_id,
+                        client_order_id=order.client_order_id,
+                        symbol=order.symbol,
+                        side=order.side.value,
+                        quantity=order.quantity,
+                    ))
                 if self.lifecycle is not None:
                     from .order_lifecycle import OrderStatus, OrderUpdate
                     self.lifecycle.apply(OrderUpdate(
