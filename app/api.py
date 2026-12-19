@@ -28,6 +28,7 @@ from .risk_engine import RiskEngine
 from .risk_snapshot import RiskSnapshotProvider
 from .position_engine import PositionEngine
 from .pending_orders import PendingOrderStore
+from .account_freezes import AccountFreezeStore
 from .circuit_breaker import CircuitBreaker
 from .runtime import build_binance_runtime, start_binance_runtime, stop_binance_runtime
 from .live_strategy import LiveStrategyRunner
@@ -47,8 +48,9 @@ portfolio_state = PortfolioStateManager()
 positions = PositionEngine()
 market_data = MarketDataStore()
 pending_orders = PendingOrderStore()
+account_freezes = AccountFreezeStore()
 event_bus = EventBus()
-emergency = EmergencySafetySystem(accounts, kill_switch, event_bus)
+emergency = EmergencySafetySystem(accounts, kill_switch, event_bus, account_freezes=account_freezes)
 journal = TradingJournal(data_path("golden_mind_ai.db"))
 
 risk_engine = RiskEngine(
@@ -92,6 +94,7 @@ order_router = OrderRouter(
     emergency=emergency,
     pending_orders=pending_orders,
     circuit_breaker=execution_circuit,
+    account_freezes=account_freezes,
 )
 
 tenant_runtime_registry = TenantRuntimeRegistry()
