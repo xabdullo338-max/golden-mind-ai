@@ -334,9 +334,12 @@ class OrderRouter:
         if not decision.allowed:
             raise RuntimeError(decision.reason)
 
-        if self.risk_engine is not None and not self.risk_engine.reserve_order_slot(account_id):
-            self.idempotency.forget(key)
-            raise RuntimeError("per-account hourly trade limit reached")
+        reservation_token = None
+        if self.risk_engine is not None:
+            reservation_token = self.risk_engine.reserve_order_slot(account_id)
+            if reservation_token is None:
+                self.idempotency.forget(key)
+                raise RuntimeError("per-account hourly trade limit reached")
 
         try:
             result = await self.accounts.order_to(
@@ -358,6 +361,10 @@ class OrderRouter:
             return result
         except Exception as exc:
             self.idempotency.forget(key)
+            # Keep the slot for broker/network uncertainty: the order may have
+            # reached the exchange. Release only on a definitive local rejection.
+            if self.risk_engine is not None and not self._is_broker_failure(exc):
+                self.risk_engine.release_order_slot(account_id, reservation_token or "")
             # Only broker/network uncertainty should trip the execution circuit.
             # Risk, validation, duplicate and authorization rejections are local
             # deterministic decisions and must not disable the broker for later orders.
