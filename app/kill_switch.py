@@ -7,6 +7,7 @@ from typing import Any
 
 from .account_manager import AccountManager
 from .event_bus import EventBus, TradingEvent
+from .account_freezes import AccountFreezeStore
 
 
 @dataclass
@@ -43,10 +44,12 @@ class EmergencySafetySystem:
         event_bus: EventBus | None = None,
         rejection_threshold: int = 3,
         rejection_window_seconds: float = 60.0,
+        account_freezes: AccountFreezeStore | None = None,
     ) -> None:
         self.accounts = accounts
         self.kill_switch = kill_switch
         self.event_bus = event_bus
+        self.account_freezes = account_freezes
         self.rejection_threshold = max(1, int(rejection_threshold))
         self.rejection_window_seconds = max(1.0, float(rejection_window_seconds))
         self._rejects: dict[str, deque[float]] = defaultdict(deque)
@@ -118,6 +121,8 @@ class EmergencySafetySystem:
 
     async def freeze_account(self, account_id: str, reason: str) -> None:
         self.kill_switch.disable_account(account_id)
+        if self.account_freezes is not None:
+            self.account_freezes.freeze(account_id, reason)
         await self.cancel_all_open_orders(account_id)
         await self._audit(
             "EMERGENCY_ACCOUNT_FROZEN",
@@ -141,6 +146,8 @@ class EmergencySafetySystem:
         account_id: str,
         reason: str = "broker recovery confirmed",
     ) -> None:
+        if self.account_freezes is not None:
+            self.account_freezes.unfreeze(account_id)
         self.kill_switch.enable_account(account_id)
         self._rejects.pop(account_id, None)
         await self._audit(
