@@ -103,3 +103,41 @@ def test_terminal_fill_price_enrichment_is_applied_once(tmp_path):
         assert second_event.payload["executed_quantity"] == 0.01
 
     asyncio.run(run())
+
+
+def test_recovery_deferral_is_isolated_per_account(tmp_path):
+    async def run():
+        bus = EventBus()
+        queue = bus.subscribe()
+        coordinator = ExecutionCoordinator(
+            OrderLifecycle(),
+            TradingJournal(str(tmp_path / "per-account-recovery.db")),
+            bus,
+        )
+        coordinator.begin_recovery("A")
+
+        update_a = OrderUpdate(
+            broker="BINANCE", account_id="A", client_order_id="deferred-A",
+            status=OrderStatus.FILLED, symbol="BTCUSDT",
+            executed_quantity=0.01, average_price=60000.0,
+        )
+        update_b = OrderUpdate(
+            broker="BINANCE", account_id="B", client_order_id="immediate-B",
+            status=OrderStatus.FILLED, symbol="ETHUSDT",
+            executed_quantity=0.02, average_price=3000.0,
+        )
+
+        await coordinator.broker_update(update_a)
+        assert coordinator.lifecycle.get("deferred-A", "A", "BINANCE") is None
+
+        await coordinator.broker_update(update_b)
+        assert coordinator.lifecycle.get("immediate-B", "B", "BINANCE") is not None
+        event = await asyncio.wait_for(queue.get(), 0.1)
+        assert event.account_id == "B"
+
+        await coordinator.end_recovery("A", flush_deferred=True)
+        assert coordinator.lifecycle.get("deferred-A", "A", "BINANCE") is not None
+        event = await asyncio.wait_for(queue.get(), 0.1)
+        assert event.account_id == "A"
+
+    asyncio.run(run())
