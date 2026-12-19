@@ -152,3 +152,29 @@ async def test_accepted_order_persistence_failure_is_pending_and_retry_is_blocke
 
     with pytest.raises(RuntimeError, match="pending reconciliation"):
         await router.route("A", request)
+
+@pytest.mark.asyncio
+async def test_pending_store_failure_disables_account_after_broker_acceptance():
+    from app.kill_switch import KillSwitch
+
+    class FailingPendingStore:
+        def mark(self, order):
+            raise OSError("pending database unavailable")
+
+    manager = AccountManager()
+    manager.register(Fake("A"))
+    kill = KillSwitch()
+    router = OrderRouter(
+        manager,
+        kill_switch=kill,
+        pending_orders=FailingPendingStore(),
+    )
+
+    with pytest.raises(RuntimeError, match="account disabled"):
+        await router.route(
+            "A", OrderRequest("pending-store-fail-001", "BTCUSDT", OrderSide.BUY, 0.01)
+        )
+
+    assert "A" in kill.account_disabled
+    assert manager.accounts["A"].enabled is True
+
