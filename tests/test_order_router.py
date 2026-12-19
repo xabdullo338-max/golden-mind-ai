@@ -109,7 +109,7 @@ async def test_coordinator_failure_after_broker_acceptance_is_not_counted_as_bro
         execution_coordinator=FailingCoordinator(),
     )
 
-    with pytest.raises(RuntimeError, match="journal database unavailable"):
+    with pytest.raises(RuntimeError, match="reconciliation required"):
         await router.route(
             "A", OrderRequest("coordinator-fail-001", "BTCUSDT", OrderSide.BUY, 0.01)
         )
