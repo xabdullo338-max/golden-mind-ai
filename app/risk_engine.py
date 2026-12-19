@@ -83,7 +83,8 @@ class RiskEngine:
         """Install a validated risk profile for exactly one broker account."""
         if not account_id or not isinstance(profile, TenantRiskConfig):
             raise ValueError("account_id and a validated TenantRiskConfig are required")
-        self._account_profiles[account_id] = profile
+        with self._order_limit_lock:
+            self._account_profiles[account_id] = profile
 
     def remove_account_profile(self, account_id: str) -> None:
         with self._order_limit_lock:
@@ -97,11 +98,11 @@ class RiskEngine:
 
     def reserve_order_slot(self, account_id: str) -> str | None:
         """Atomically reserve an hourly slot; return its token or None at limit."""
-        profile = self._account_profiles.get(account_id)
-        if profile is None:
-            return ""
         now = self._clock()
         with self._order_limit_lock:
+            profile = self._account_profiles.get(account_id)
+            if profile is None:
+                return ""
             recent = self._accepted_order_times.setdefault(account_id, [])
             recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
             if len(recent) >= profile.max_trades_per_hour:
@@ -165,7 +166,8 @@ class RiskEngine:
             return RiskDecision(False, "risk snapshot is unavailable")
         if snapshot.equity <= 0:
             return RiskDecision(False, "account equity must be positive")
-        profile = self._account_profiles.get(snapshot.account_id)
+        with self._order_limit_lock:
+            profile = self._account_profiles.get(snapshot.account_id)
         daily_loss_limit = min(
             self.max_daily_loss_pct,
             profile.daily_loss_limit_pct if profile else self.max_daily_loss_pct,
