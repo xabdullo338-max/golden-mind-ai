@@ -21,9 +21,15 @@ class AccountFreezeStore:
                 CREATE TABLE IF NOT EXISTS account_freezes (
                     account_id TEXT PRIMARY KEY,
                     reason TEXT NOT NULL,
-                    frozen_at TEXT NOT NULL
+                    frozen_at TEXT NOT NULL,
+                    manual_clear_required INTEGER NOT NULL DEFAULT 0
                 )
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(account_freezes)").fetchall()}
+            if "manual_clear_required" not in columns:
+                db.execute(
+                    "ALTER TABLE account_freezes ADD COLUMN manual_clear_required INTEGER NOT NULL DEFAULT 0"
+                )
             db.commit()
         finally:
             self._close(db)
@@ -35,15 +41,16 @@ class AccountFreezeStore:
         if self._db is None:
             db.close()
 
-    def freeze(self, account_id: str, reason: str) -> None:
+    def freeze(self, account_id: str, reason: str, *, manual_clear_required: bool = False) -> None:
         db = self._connect()
         try:
             db.execute("""
-                INSERT INTO account_freezes(account_id, reason, frozen_at)
-                VALUES (?, ?, ?)
+                INSERT INTO account_freezes(account_id, reason, frozen_at, manual_clear_required)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT(account_id) DO UPDATE SET
-                    reason=excluded.reason, frozen_at=excluded.frozen_at
-            """, (account_id, reason, datetime.now(UTC).isoformat()))
+                    reason=excluded.reason, frozen_at=excluded.frozen_at,
+                    manual_clear_required=MAX(account_freezes.manual_clear_required, excluded.manual_clear_required)
+            """, (account_id, reason, datetime.now(UTC).isoformat(), int(manual_clear_required)))
             db.commit()
         finally:
             self._close(db)
@@ -62,6 +69,16 @@ class AccountFreezeStore:
             return db.execute(
                 "SELECT 1 FROM account_freezes WHERE account_id=?", (account_id,)
             ).fetchone() is not None
+        finally:
+            self._close(db)
+
+    def requires_manual_clear(self, account_id: str) -> bool:
+        db = self._connect()
+        try:
+            row = db.execute(
+                "SELECT manual_clear_required FROM account_freezes WHERE account_id=?", (account_id,)
+            ).fetchone()
+            return bool(row[0]) if row else False
         finally:
             self._close(db)
 
