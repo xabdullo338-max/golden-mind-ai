@@ -100,7 +100,7 @@ class RiskEngine:
             recent.append((now, uuid.uuid4().hex))
 
     def reserve_order_slot(self, account_id: str) -> bool:
-        \"\"\"Atomically reserve one hourly slot before broker submission.\"\"\"
+        """Atomically reserve one hourly slot before broker submission."""
         profile = self._account_profiles.get(account_id)
         if profile is None:
             return True
