@@ -86,6 +86,10 @@ async def test_pending_store_failure_writes_independent_durable_freeze(tmp_path)
         def list_account(self, account_id, broker):
             return []
 
+    class FailingCoordinator:
+        async def submitted(self, **kwargs):
+            raise RuntimeError("journal database unavailable")
+
     path = str(tmp_path / "independent-safety.db")
     durable = AccountFreezeStore(path)
     adapter = AcceptedAdapter()
@@ -96,6 +100,7 @@ async def test_pending_store_failure_writes_independent_durable_freeze(tmp_path)
         kill_switch=KillSwitch(),
         pending_orders=BrokenPendingStore(),
         account_freezes=durable,
+        execution_coordinator=FailingCoordinator(),
     )
 
     with pytest.raises(RuntimeError, match="account disabled"):
