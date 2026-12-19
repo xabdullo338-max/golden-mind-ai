@@ -86,18 +86,14 @@ class RiskEngine:
         self._account_profiles[account_id] = profile
 
     def remove_account_profile(self, account_id: str) -> None:
-        self._account_profiles.pop(account_id, None)
-        self._accepted_order_times.pop(account_id, None)
+        with self._order_limit_lock:
+            self._account_profiles.pop(account_id, None)
+            self._accepted_order_times.pop(account_id, None)
 
     def record_order_accepted(self, account_id: str) -> None:
-        """Track hourly accepted orders and start cooldown after broker acceptance."""
-        now = self._clock()
+        """Start cooldown after broker acceptance; hourly slot is already reserved."""
         if self.cooldown_seconds:
-            self._last_order_at[account_id] = now
-        if account_id in self._account_profiles:
-            recent = self._accepted_order_times.setdefault(account_id, [])
-            recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
-            recent.append((now, uuid.uuid4().hex))
+            self._last_order_at[account_id] = self._clock()
 
     def reserve_order_slot(self, account_id: str) -> str | None:
         """Atomically reserve an hourly slot; return its token or None at limit."""
@@ -212,10 +208,11 @@ class RiskEngine:
         notional = order.quantity * price
         if profile is not None:
             now = self._clock()
-            recent = self._accepted_order_times.setdefault(snapshot.account_id, [])
-            recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
-            if len(recent) >= profile.max_trades_per_hour:
-                return RiskDecision(False, "per-account hourly trade limit reached")
+            with self._order_limit_lock:
+                recent = self._accepted_order_times.setdefault(snapshot.account_id, [])
+                recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
+                if len(recent) >= profile.max_trades_per_hour:
+                    return RiskDecision(False, "per-account hourly trade limit reached")
         if notional > snapshot.equity * max_position_pct / 100:
             return RiskDecision(False, "maximum position notional exceeded")
         if self.max_order_notional_usdt is not None and notional > self.max_order_notional_usdt:
