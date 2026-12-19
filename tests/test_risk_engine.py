@@ -189,3 +189,32 @@ def test_hourly_reservation_release_does_not_remove_another_order():
     engine.release_order_slot("A", first)
     assert engine.reserve_order_slot("A") is not None
     assert engine.reserve_order_slot("A") is None
+
+
+def test_profile_removal_and_hourly_reservation_are_thread_safe():
+    from concurrent.futures import ThreadPoolExecutor
+    from app.tenant_runtime import TenantRiskConfig
+
+    engine = RiskEngine()
+    engine.configure_account_profile(
+        "A", TenantRiskConfig(max_trades_per_hour=4)
+    )
+
+    def reserve_and_reconfigure(index):
+        if index % 3 == 0:
+            engine.remove_account_profile("A")
+        else:
+            engine.configure_account_profile(
+                "A", TenantRiskConfig(max_trades_per_hour=4)
+            )
+        return engine.reserve_order_slot("A")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(reserve_and_reconfigure, range(64)))
+
+    assert all(result is None or isinstance(result, str) for result in results)
+    engine.configure_account_profile(
+        "A", TenantRiskConfig(max_trades_per_hour=1)
+    )
+    assert engine.reserve_order_slot("A") is not None
+    assert engine.reserve_order_slot("A") is None
