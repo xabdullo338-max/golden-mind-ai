@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -45,11 +46,19 @@ class BrokerRecovery:
         self.pending_orders = pending_orders
         self.emergency = emergency
         self.execution_coordinator = execution_coordinator
+        self._recovery_locks: dict[str, asyncio.Lock] = {}
 
     def phase(self, account_id: str) -> RecoveryPhase:
         return self._phase.get(account_id, RecoveryPhase.IDLE)
 
     async def recover_account(self, account_id: str) -> RecoveryResult:
+        # Serialize reconnect/startup/manual recovery per account. Concurrent
+        # snapshots must never race pending-order resolution or position hydration.
+        lock = self._recovery_locks.setdefault(account_id, asyncio.Lock())
+        async with lock:
+            return await self._recover_account_locked(account_id)
+
+    async def _recover_account_locked(self, account_id: str) -> RecoveryResult:
         managed = self.accounts.accounts.get(account_id)
         if not managed or not managed.enabled:
             self._phase[account_id] = RecoveryPhase.FAILED
