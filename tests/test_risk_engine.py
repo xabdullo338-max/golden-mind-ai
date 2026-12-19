@@ -154,3 +154,38 @@ def test_invalid_account_risk_profile_cannot_be_installed():
     engine = RiskEngine()
     with pytest.raises(ValueError):
         engine.configure_account_profile("A", {"max_position_pct": 999})
+
+
+
+def test_hourly_reservation_is_atomic_and_can_be_released_after_definitive_rejection():
+    from app.tenant_runtime import TenantRiskConfig
+    from concurrent.futures import ThreadPoolExecutor
+
+    engine = RiskEngine()
+    engine.configure_account_profile("A", TenantRiskConfig(max_trades_per_hour=1))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        reservations = list(pool.map(lambda _: engine.reserve_order_slot("A"), range(8)))
+
+    successful = [token for token in reservations if token is not None]
+    assert len(successful) == 1
+    assert engine.reserve_order_slot("A") is None
+
+    engine.release_order_slot("A", successful[0])
+    replacement = engine.reserve_order_slot("A")
+    assert replacement is not None
+    assert engine.reserve_order_slot("A") is None
+
+
+def test_hourly_reservation_release_does_not_remove_another_order():
+    from app.tenant_runtime import TenantRiskConfig
+
+    engine = RiskEngine()
+    engine.configure_account_profile("A", TenantRiskConfig(max_trades_per_hour=2))
+    first = engine.reserve_order_slot("A")
+    second = engine.reserve_order_slot("A")
+
+    assert first is not None and second is not None
+    engine.release_order_slot("A", first)
+    assert engine.reserve_order_slot("A") is not None
+    assert engine.reserve_order_slot("A") is None
