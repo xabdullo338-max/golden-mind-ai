@@ -99,19 +99,28 @@ class RiskEngine:
             recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
             recent.append((now, uuid.uuid4().hex))
 
-    def reserve_order_slot(self, account_id: str) -> bool:
-        """Atomically reserve one hourly slot before broker submission."""
+    def reserve_order_slot(self, account_id: str) -> str | None:
+        """Atomically reserve an hourly slot; return its token or None at limit."""
         profile = self._account_profiles.get(account_id)
         if profile is None:
-            return True
+            return ""
         now = self._clock()
         with self._order_limit_lock:
             recent = self._accepted_order_times.setdefault(account_id, [])
             recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
             if len(recent) >= profile.max_trades_per_hour:
-                return False
-            recent.append((now, uuid.uuid4().hex))
-            return True
+                return None
+            token = uuid.uuid4().hex
+            recent.append((now, token))
+            return token
+
+    def release_order_slot(self, account_id: str, token: str) -> None:
+        """Release a reservation only when broker rejection is definitive."""
+        if not token:
+            return
+        with self._order_limit_lock:
+            recent = self._accepted_order_times.get(account_id, [])
+            recent[:] = [(stamp, item) for stamp, item in recent if item != token]
 
     def record_trade_result(self, account_id: str, pnl: float) -> None:
         if pnl < 0:
