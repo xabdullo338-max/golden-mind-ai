@@ -341,10 +341,14 @@ class OrderRouter:
                 self.idempotency.forget(key)
                 raise RuntimeError("per-account hourly trade limit reached")
 
+        broker_accepted = False
         try:
             result = await self.accounts.order_to(
                 account_id, order, tenant_id=tenant_id, owner_username=owner_username
             )
+            broker_accepted = True
+            if self.risk_engine is not None:
+                self.risk_engine.record_order_accepted(account_id)
             # Persist the submission through the same coordinator used by
             # broker execution updates. This keeps journal/event history
             # complete even if the websocket update arrives later.
@@ -363,7 +367,11 @@ class OrderRouter:
             self.idempotency.forget(key)
             # Keep the slot for broker/network uncertainty: the order may have
             # reached the exchange. Release only on a definitive local rejection.
-            if self.risk_engine is not None and not self._is_broker_failure(exc):
+            if (
+                self.risk_engine is not None
+                and not broker_accepted
+                and not self._is_broker_failure(exc)
+            ):
                 self.risk_engine.release_order_slot(account_id, reservation_token or "")
             # Only broker/network uncertainty should trip the execution circuit.
             # Risk, validation, duplicate and authorization rejections are local
