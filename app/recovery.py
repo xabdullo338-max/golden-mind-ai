@@ -68,7 +68,7 @@ class BrokerRecovery:
         self._phase[account_id] = RecoveryPhase.RECONCILING
         recovery_confirmed = False
         if self.execution_coordinator is not None and hasattr(self.execution_coordinator, "begin_recovery"):
-            self.execution_coordinator.begin_recovery()
+            self.execution_coordinator.begin_recovery(account_id)
         try:
             balances = await adapter.get_balance()
             positions = await adapter.get_positions()
@@ -233,7 +233,7 @@ class BrokerRecovery:
         finally:
             if self.execution_coordinator is not None and hasattr(self.execution_coordinator, "end_recovery"):
                 await self.execution_coordinator.end_recovery(
-                    flush_deferred=recovery_confirmed
+                    account_id, flush_deferred=recovery_confirmed
                 )
 
     @staticmethod
