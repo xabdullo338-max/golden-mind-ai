@@ -115,3 +115,40 @@ async def test_coordinator_failure_after_broker_acceptance_is_not_counted_as_bro
         )
 
     assert emergency.rejections == []
+
+
+@pytest.mark.asyncio
+async def test_accepted_order_persistence_failure_is_pending_and_retry_is_blocked():
+    from app.pending_orders import PendingOrderStore
+    from app.order_lifecycle import OrderLifecycle
+
+    class FailingCoordinator:
+        async def submitted(self, **kwargs):
+            raise RuntimeError("journal database unavailable")
+
+    manager = AccountManager()
+    adapter = Fake("A")
+    manager.register(adapter)
+    pending = PendingOrderStore(":memory:")
+    lifecycle = OrderLifecycle()
+    router = OrderRouter(
+        manager,
+        pending_orders=pending,
+        lifecycle=lifecycle,
+        execution_coordinator=FailingCoordinator(),
+    )
+    request = OrderRequest(
+        "accepted-but-unrecorded-001", "BTCUSDT", OrderSide.BUY, 0.01
+    )
+
+    with pytest.raises(RuntimeError, match="reconciliation required"):
+        await router.route("A", request)
+
+    unresolved = pending.list_account("A", "TEST")
+    assert [item.client_order_id for item in unresolved] == [
+        "accepted-but-unrecorded-001"
+    ]
+    assert lifecycle.has("accepted-but-unrecorded-001", "A", "TEST")
+
+    with pytest.raises(RuntimeError, match="pending reconciliation"):
+        await router.route("A", request)
