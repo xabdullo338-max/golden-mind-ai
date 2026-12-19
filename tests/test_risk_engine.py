@@ -213,6 +213,7 @@ def test_profile_removal_and_hourly_reservation_are_thread_safe():
         results = list(pool.map(reserve_and_reconfigure, range(64)))
 
     assert all(result is None or isinstance(result, str) for result in results)
+    engine.remove_account_profile("A")
     engine.configure_account_profile(
         "A", TenantRiskConfig(max_trades_per_hour=1)
     )
