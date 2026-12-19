@@ -334,6 +334,10 @@ class OrderRouter:
         if not decision.allowed:
             raise RuntimeError(decision.reason)
 
+        if self.risk_engine is not None and not self.risk_engine.reserve_order_slot(account_id):
+            self.idempotency.forget(key)
+            raise RuntimeError("per-account hourly trade limit reached")
+
         try:
             result = await self.accounts.order_to(
                 account_id, order, tenant_id=tenant_id, owner_username=owner_username
@@ -350,8 +354,6 @@ class OrderRouter:
                     side=order.side.value,
                     quantity=order.quantity,
                 )
-            if self.risk_engine is not None:
-                self.risk_engine.record_order_accepted(account_id)
             self.circuit_breaker.record_success()
             return result
         except Exception as exc:
