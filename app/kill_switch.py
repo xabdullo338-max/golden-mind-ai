@@ -146,7 +146,10 @@ class EmergencySafetySystem:
         account_id: str,
         reason: str = "broker recovery confirmed",
     ) -> None:
-        if self.account_freezes is not None:
+        if (
+            self.account_freezes is not None
+            and not self.account_freezes.requires_manual_clear(account_id)
+        ):
             self.account_freezes.unfreeze(account_id)
         self.kill_switch.enable_account(account_id)
         self._rejects.pop(account_id, None)
