@@ -75,3 +75,40 @@ async def test_emergency_recovery_clears_durable_freeze_only_after_confirmation(
 
     assert not store.is_frozen("A")
     assert not safety.is_frozen("A")
+
+
+@pytest.mark.asyncio
+async def test_pending_store_failure_writes_independent_durable_freeze(tmp_path):
+    class BrokenPendingStore:
+        def mark(self, order):
+            raise OSError("pending database unavailable")
+
+        def list_account(self, account_id, broker):
+            return []
+
+    path = str(tmp_path / "independent-safety.db")
+    durable = AccountFreezeStore(path)
+    adapter = AcceptedAdapter()
+    accounts = AccountManager()
+    accounts.register(adapter)
+    router = OrderRouter(
+        accounts,
+        kill_switch=KillSwitch(),
+        pending_orders=BrokenPendingStore(),
+        account_freezes=durable,
+    )
+
+    with pytest.raises(RuntimeError, match="account disabled"):
+        await router.route(
+            "A", OrderRequest("accepted-freeze-001", "BTCUSDT", OrderSide.BUY, 0.01)
+        )
+
+    assert durable.is_frozen("A")
+    restarted_router = OrderRouter(
+        accounts, account_freezes=AccountFreezeStore(path)
+    )
+    with pytest.raises(RuntimeError, match="durably frozen"):
+        await restarted_router.route(
+            "A", OrderRequest("new-after-restart", "BTCUSDT", OrderSide.BUY, 0.01)
+        )
+    assert adapter.place_calls == 1
