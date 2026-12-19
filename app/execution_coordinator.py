@@ -16,8 +16,8 @@ class ExecutionCoordinator:
     event_bus: EventBus
     positions: PositionEngine | None = None
     execution_ledger: ExecutionLedger | None = None
-    _recovery_active: bool = False
-    _deferred_updates: list[OrderUpdate] | None = None
+    _recovery_accounts: set[str] | None = None
+    _deferred_updates: dict[str, list[OrderUpdate]] | None = None
 
     def __post_init__(self):
         if self.execution_ledger is None:
@@ -78,8 +78,11 @@ class ExecutionCoordinator:
         ))
 
     async def broker_update(self, update: OrderUpdate, *, allow_during_recovery: bool = False) -> OrderUpdate:
-        if self._recovery_active and not allow_during_recovery:
-            self._deferred_updates.append(update)
+        if (
+            ("*" in self._recovery_accounts or update.account_id in self._recovery_accounts)
+            and not allow_during_recovery
+        ):
+            self._deferred_updates.setdefault(update.account_id, []).append(update)
             existing = self.lifecycle.get(update.client_order_id, update.account_id, update.broker)
             return existing or update
         existing = self.lifecycle.get(
