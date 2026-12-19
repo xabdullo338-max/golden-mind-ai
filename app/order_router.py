@@ -448,6 +448,7 @@ class OrderRouter:
                             self.account_freezes.freeze(
                                 account_id,
                                 "broker outcome unknown; pending reconciliation state could not be persisted",
+                                manual_clear_required=True,
                             )
                         except Exception as freeze_exc:
                             durable_freeze_error = freeze_exc
