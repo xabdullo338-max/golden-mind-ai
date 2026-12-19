@@ -402,26 +402,44 @@ class OrderRouter:
             # have reached Binance and the response may simply have been lost.
             # Persist the identity so recovery can ask the broker for truth.
             if uncertain_outcome:
+                persistence_error = None
                 if self.pending_orders is not None:
-                    self.pending_orders.mark(PendingOrder(
-                        broker=managed.adapter.account.broker,
-                        account_id=account_id,
-                        client_order_id=order.client_order_id,
-                        symbol=order.symbol,
-                        side=order.side.value,
-                        quantity=order.quantity,
-                    ))
+                    try:
+                        self.pending_orders.mark(PendingOrder(
+                            broker=managed.adapter.account.broker,
+                            account_id=account_id,
+                            client_order_id=order.client_order_id,
+                            symbol=order.symbol,
+                            side=order.side.value,
+                            quantity=order.quantity,
+                        ))
+                    except Exception as store_exc:
+                        persistence_error = store_exc
                 if self.lifecycle is not None:
                     from .order_lifecycle import OrderStatus, OrderUpdate
-                    self.lifecycle.apply(OrderUpdate(
-                        broker=managed.adapter.account.broker,
-                        account_id=account_id,
-                        client_order_id=order.client_order_id,
-                        status=OrderStatus.UNKNOWN,
-                        symbol=order.symbol,
-                        side=order.side.value,
-                        original_quantity=order.quantity,
-                    ))
+                    try:
+                        self.lifecycle.apply(OrderUpdate(
+                            broker=managed.adapter.account.broker,
+                            account_id=account_id,
+                            client_order_id=order.client_order_id,
+                            status=OrderStatus.UNKNOWN,
+                            symbol=order.symbol,
+                            side=order.side.value,
+                            original_quantity=order.quantity,
+                        ))
+                    except Exception as lifecycle_exc:
+                        if persistence_error is None:
+                            persistence_error = lifecycle_exc
+                if persistence_error is not None:
+                    # The broker may have accepted the order but durable
+                    # reconciliation state could not be recorded. Block every
+                    # further order on this account in the current process.
+                    # Never attempt an automatic retry or cancel-all here.
+                    self.kill_switch.disable_account(account_id)
+                    raise RuntimeError(
+                        "broker order outcome is unknown; reconciliation required; "
+                        "account disabled because pending state could not be persisted"
+                    ) from persistence_error
                 raise RuntimeError(
                     "broker order outcome is unknown; reconciliation required"
                 ) from exc
