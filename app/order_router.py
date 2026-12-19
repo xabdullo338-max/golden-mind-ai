@@ -173,6 +173,12 @@ class OrderRouter:
         self.accounts.assert_order_owner(
             account_id, tenant_id=tenant_id, owner_username=owner_username
         )
+        # Validate local request/account state before entering the broker
+        # submission exception path. Local validation failures are not broker
+        # rejections and must not contribute to the broker rejection breaker.
+        order.validate()
+        if not managed.enabled:
+            raise RuntimeError(f"Account {account_id} is disabled")
         if self.risk_engine is not None and managed.risk_config is not None:
             self.risk_engine.configure_account_profile(account_id, managed.risk_config)
         self.kill_switch.assert_allowed(account_id)
@@ -406,7 +412,14 @@ class OrderRouter:
                 raise RuntimeError(
                     "broker order outcome is unknown; reconciliation required"
                 ) from exc
-            if self.emergency is not None:
+            if (
+                self.emergency is not None
+                and not broker_accepted
+                and not self._is_broker_failure(exc)
+            ):
+                # Count only definitive broker-side rejections. Persistence
+                # failures after acceptance and ambiguous network failures
+                # must never be misreported as exchange rejections.
                 await self.emergency.record_rejection(account_id, str(exc))
             raise
 
