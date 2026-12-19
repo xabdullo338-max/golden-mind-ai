@@ -146,12 +146,16 @@ class EmergencySafetySystem:
         account_id: str,
         reason: str = "broker recovery confirmed",
     ) -> None:
-        if (
+        manual_freeze = (
             self.account_freezes is not None
-            and not self.account_freezes.requires_manual_clear(account_id)
-        ):
+            and self.account_freezes.requires_manual_clear(account_id)
+        )
+        if self.account_freezes is not None and not manual_freeze:
             self.account_freezes.unfreeze(account_id)
-        self.kill_switch.enable_account(account_id)
+        if not manual_freeze:
+            self.kill_switch.enable_account(account_id)
+        else:
+            self.kill_switch.disable_account(account_id)
         self._rejects.pop(account_id, None)
         await self._audit(
             "EMERGENCY_ACCOUNT_RECOVERED",
@@ -163,6 +167,10 @@ class EmergencySafetySystem:
         return (
             self.kill_switch.global_enabled
             or account_id in self.kill_switch.account_disabled
+            or (
+                self.account_freezes is not None
+                and self.account_freezes.is_frozen(account_id)
+            )
         )
 
     async def record_rejection(self, account_id: str, reason: str) -> bool:
