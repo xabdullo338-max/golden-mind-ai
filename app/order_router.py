@@ -323,6 +323,17 @@ class OrderRouter:
             )
 
         key = f"{account_id}:{order.client_order_id}"
+        # Check unresolved broker outcomes first so the caller receives the
+        # actionable reconciliation state rather than a generic lifecycle
+        # duplicate. Both stores are independent safety barriers.
+        if self.pending_orders is not None:
+            pending = self.pending_orders.list_account(
+                account_id, managed.adapter.account.broker
+            )
+            if any(item.client_order_id == order.client_order_id for item in pending):
+                raise RuntimeError(
+                    "duplicate client order id: broker outcome is pending reconciliation"
+                )
         # After a restart, broker recovery may already have hydrated this client
         # order into the lifecycle. Never submit it again just because the
         # in-memory idempotency window was lost.
@@ -335,14 +346,6 @@ class OrderRouter:
             if recovered is not None:
                 raise RuntimeError(
                     "duplicate client order id: order already known to lifecycle"
-                )
-        if self.pending_orders is not None:
-            pending = self.pending_orders.list_account(
-                account_id, managed.adapter.account.broker
-            )
-            if any(item.client_order_id == order.client_order_id for item in pending):
-                raise RuntimeError(
-                    "duplicate client order id: broker outcome is pending reconciliation"
                 )
         decision = self.idempotency.check_and_mark(key)
         if not decision.allowed:
