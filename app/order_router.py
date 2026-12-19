@@ -17,6 +17,7 @@ from .market_data import MarketTick
 from .market_data_store import MarketDataStore
 from .kill_switch import EmergencySafetySystem
 from .pending_orders import PendingOrder, PendingOrderStore
+from .account_freezes import AccountFreezeStore
 from .circuit_breaker import CircuitBreaker
 from .execution_coordinator import ExecutionCoordinator
 
@@ -40,6 +41,7 @@ class OrderRouter:
         pending_orders: PendingOrderStore | None = None,
         circuit_breaker: CircuitBreaker | None = None,
         execution_coordinator: ExecutionCoordinator | None = None,
+        account_freezes: AccountFreezeStore | None = None,
     ):
         self.accounts = accounts
         self.kill_switch = kill_switch or KillSwitch()
@@ -57,6 +59,7 @@ class OrderRouter:
         self.pending_orders = pending_orders
         self.circuit_breaker = circuit_breaker or CircuitBreaker()
         self.execution_coordinator = execution_coordinator
+        self.account_freezes = account_freezes
 
     def _daily_loss_ok(self, account_id: str, *, live: bool) -> bool:
         # Simulated/testnet execution can proceed without a live account
@@ -181,6 +184,9 @@ class OrderRouter:
             raise RuntimeError(f"Account {account_id} is disabled")
         if self.risk_engine is not None and managed.risk_config is not None:
             self.risk_engine.configure_account_profile(account_id, managed.risk_config)
+        if self.account_freezes is not None and self.account_freezes.is_frozen(account_id):
+            reason = self.account_freezes.get_reason(account_id) or "manual safety freeze"
+            raise RuntimeError(f"Account {account_id} is durably frozen: {reason}")
         self.kill_switch.assert_allowed(account_id)
         if not self.circuit_breaker.allow():
             state = self.circuit_breaker.state
@@ -436,10 +442,22 @@ class OrderRouter:
                     # further order on this account in the current process.
                     # Never attempt an automatic retry or cancel-all here.
                     self.kill_switch.disable_account(account_id)
-                    raise RuntimeError(
+                    durable_freeze_error = None
+                    if self.account_freezes is not None:
+                        try:
+                            self.account_freezes.freeze(
+                                account_id,
+                                "broker outcome unknown; pending reconciliation state could not be persisted",
+                            )
+                        except Exception as freeze_exc:
+                            durable_freeze_error = freeze_exc
+                    message = (
                         "broker order outcome is unknown; reconciliation required; "
                         "account disabled because pending state could not be persisted"
-                    ) from persistence_error
+                    )
+                    if durable_freeze_error is not None:
+                        message += "; durable freeze journal also unavailable"
+                    raise RuntimeError(message) from (durable_freeze_error or persistence_error)
                 raise RuntimeError(
                     "broker order outcome is unknown; reconciliation required"
                 ) from exc
