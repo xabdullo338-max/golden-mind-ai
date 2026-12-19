@@ -573,3 +573,36 @@ async def test_recovery_watermark_prevents_late_price_event_double_count(tmp_pat
         original_quantity=0.01,
     ))
     assert positions.get("A", "BTCUSDT").quantity == pytest.approx(0.01)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_recovery_for_same_account_is_serialized():
+    import asyncio
+
+    class SlowRecoveryAdapter(TimeoutAdapter):
+        def __init__(self):
+            super().__init__("FILLED")
+            self.active = 0
+            self.max_active = 0
+
+        async def get_balance(self):
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+            await asyncio.sleep(0.03)
+            self.active -= 1
+            return {"USDT": 1000.0}
+
+    adapter = SlowRecoveryAdapter()
+    accounts = AccountManager()
+    accounts.register(adapter)
+    state = PortfolioStateManager()
+    recovery = BrokerRecovery(accounts, state, TradingJournal(":memory:"))
+
+    first, second = await asyncio.gather(
+        recovery.recover_account("A"),
+        recovery.recover_account("A"),
+    )
+
+    assert first.confirmed is True
+    assert second.confirmed is True
+    assert adapter.max_active == 1
