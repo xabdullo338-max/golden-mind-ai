@@ -158,8 +158,15 @@ async def test_pending_store_failure_disables_account_after_broker_acceptance():
     from app.kill_switch import KillSwitch
 
     class FailingPendingStore:
+        def list_account(self, account_id, broker):
+            return []
+
         def mark(self, order):
             raise OSError("pending database unavailable")
+
+    class FailingCoordinator:
+        async def submitted(self, **kwargs):
+            raise RuntimeError("journal database unavailable")
 
     manager = AccountManager()
     manager.register(Fake("A"))
@@ -168,6 +175,7 @@ async def test_pending_store_failure_disables_account_after_broker_acceptance():
         manager,
         kill_switch=kill,
         pending_orders=FailingPendingStore(),
+        execution_coordinator=FailingCoordinator(),
     )
 
     with pytest.raises(RuntimeError, match="account disabled"):
