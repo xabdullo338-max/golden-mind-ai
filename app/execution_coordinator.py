@@ -22,15 +22,24 @@ class ExecutionCoordinator:
     def __post_init__(self):
         if self.execution_ledger is None:
             self.execution_ledger = ExecutionLedger()
-        self._deferred_updates = []
+        self._recovery_accounts = set()
+        self._deferred_updates = {}
 
-    def begin_recovery(self) -> None:
-        self._recovery_active = True
+    def begin_recovery(self, account_id: str | None = None) -> None:
+        # Isolate recovery event deferral by account so one broker snapshot
+        # cannot pause websocket execution updates for unrelated accounts.
+        self._recovery_accounts.add(account_id or "*")
 
-    async def end_recovery(self, *, flush_deferred: bool = True) -> None:
-        self._recovery_active = False
-        deferred = list(self._deferred_updates or [])
-        self._deferred_updates = []
+    async def end_recovery(
+        self, account_id: str | None = None, *, flush_deferred: bool = True
+    ) -> None:
+        key = account_id or "*"
+        self._recovery_accounts.discard(key)
+        deferred = list(self._deferred_updates.pop(key, []))
+        if key == "*":
+            for queued in self._deferred_updates.values():
+                deferred.extend(queued)
+            self._deferred_updates.clear()
         if not flush_deferred:
             return
         for update in deferred:
