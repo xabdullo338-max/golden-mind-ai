@@ -85,3 +85,33 @@ async def test_router_installs_only_the_selected_accounts_risk_profile():
             tenant_id="tenant-a", owner_username="alice",
         )
     assert engine._account_profiles["TENANT-RISK"] == profile
+
+
+@pytest.mark.asyncio
+async def test_coordinator_failure_after_broker_acceptance_is_not_counted_as_broker_rejection():
+    class EmergencySpy:
+        def __init__(self):
+            self.rejections = []
+
+        async def record_rejection(self, account_id, reason):
+            self.rejections.append((account_id, reason))
+
+    class FailingCoordinator:
+        async def submitted(self, **kwargs):
+            raise RuntimeError("journal database unavailable")
+
+    manager = AccountManager()
+    manager.register(Fake("A"))
+    emergency = EmergencySpy()
+    router = OrderRouter(
+        manager,
+        emergency=emergency,
+        execution_coordinator=FailingCoordinator(),
+    )
+
+    with pytest.raises(RuntimeError, match="journal database unavailable"):
+        await router.route(
+            "A", OrderRequest("coordinator-fail-001", "BTCUSDT", OrderSide.BUY, 0.01)
+        )
+
+    assert emergency.rejections == []
