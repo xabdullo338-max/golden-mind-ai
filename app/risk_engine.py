@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import time
+import threading
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,7 +76,8 @@ class RiskEngine:
         self._last_order_at: dict[str, float] = {}
         self._consecutive_losses: dict[str, int] = {}
         self._account_profiles: dict[str, TenantRiskConfig] = {}
-        self._accepted_order_times: dict[str, list[float]] = {}
+        self._accepted_order_times: dict[str, list[tuple[float, str]]] = {}
+        self._order_limit_lock = threading.Lock()
 
     def configure_account_profile(self, account_id: str, profile: TenantRiskConfig) -> None:
         """Install a validated risk profile for exactly one broker account."""
@@ -93,8 +96,22 @@ class RiskEngine:
             self._last_order_at[account_id] = now
         if account_id in self._account_profiles:
             recent = self._accepted_order_times.setdefault(account_id, [])
-            recent[:] = [stamp for stamp in recent if now - stamp < 3600]
-            recent.append(now)
+            recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
+            recent.append((now, uuid.uuid4().hex))
+
+    def reserve_order_slot(self, account_id: str) -> bool:
+        \"\"\"Atomically reserve one hourly slot before broker submission.\"\"\"
+        profile = self._account_profiles.get(account_id)
+        if profile is None:
+            return True
+        now = self._clock()
+        with self._order_limit_lock:
+            recent = self._accepted_order_times.setdefault(account_id, [])
+            recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
+            if len(recent) >= profile.max_trades_per_hour:
+                return False
+            recent.append((now, uuid.uuid4().hex))
+            return True
 
     def record_trade_result(self, account_id: str, pnl: float) -> None:
         if pnl < 0:
@@ -187,7 +204,7 @@ class RiskEngine:
         if profile is not None:
             now = self._clock()
             recent = self._accepted_order_times.setdefault(snapshot.account_id, [])
-            recent[:] = [stamp for stamp in recent if now - stamp < 3600]
+            recent[:] = [(stamp, token) for stamp, token in recent if now - stamp < 3600]
             if len(recent) >= profile.max_trades_per_hour:
                 return RiskDecision(False, "per-account hourly trade limit reached")
         if notional > snapshot.equity * max_position_pct / 100:
