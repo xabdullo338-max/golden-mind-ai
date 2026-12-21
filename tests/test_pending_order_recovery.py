@@ -606,3 +606,29 @@ async def test_concurrent_recovery_for_same_account_is_serialized():
     assert first.confirmed is True
     assert second.confirmed is True
     assert adapter.max_active == 1
+
+
+def test_pending_order_mark_is_idempotent_but_cannot_mutate_order_details():
+    from app.pending_orders import PendingOrder
+
+    pending = PendingOrderStore(":memory:")
+    original = PendingOrder("BINANCE", "A", "stable-id", "BTCUSDT", "BUY", 0.01)
+    pending.mark(original)
+    pending.mark(original)
+    assert pending.list_account("A", "BINANCE") == [original]
+
+    conflicting = PendingOrder("BINANCE", "A", "stable-id", "ETHUSDT", "BUY", 0.02)
+    with pytest.raises(ValueError, match="different immutable order details"):
+        pending.mark(conflicting)
+    assert pending.list_account("A", "BINANCE") == [original]
+
+
+@pytest.mark.parametrize("quantity", [0, -0.1, float("inf"), float("nan"), True, "not-a-number"])
+def test_pending_order_rejects_invalid_quantity(quantity):
+    from app.pending_orders import PendingOrder
+
+    pending = PendingOrderStore(":memory:")
+    with pytest.raises(ValueError, match="finite positive number"):
+        pending.mark(PendingOrder(
+            "BINANCE", "A", "invalid-quantity", "BTCUSDT", "BUY", quantity
+        ))
