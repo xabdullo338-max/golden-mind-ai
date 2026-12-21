@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,15 +53,52 @@ class PendingOrderStore:
             db.close()
 
     def mark(self, order: PendingOrder) -> None:
+        broker = str(order.broker).strip().upper()
+        account_id = str(order.account_id).strip()
+        client_order_id = str(order.client_order_id).strip()
+        symbol = str(order.symbol).strip().upper()
+        side = str(order.side).strip().upper()
+        if not all((broker, account_id, client_order_id, symbol)):
+            raise ValueError("pending order identity fields must not be empty")
+        if side not in {"BUY", "SELL"}:
+            raise ValueError("pending order side must be BUY or SELL")
+        if isinstance(order.quantity, bool):
+            raise ValueError("pending order quantity must be a finite positive number")
+        try:
+            quantity = float(order.quantity)
+        except (TypeError, ValueError):
+            raise ValueError("pending order quantity must be a finite positive number") from None
+        if not math.isfinite(quantity) or quantity <= 0:
+            raise ValueError("pending order quantity must be a finite positive number")
+
+        expected = (broker, account_id, client_order_id, symbol, side, quantity)
         db = self._connect()
         try:
+            # Never replace an existing unresolved order: doing so could silently
+            # mutate its symbol, side or size under the same broker idempotency key.
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""
-                INSERT OR REPLACE INTO pending_orders
+                INSERT INTO pending_orders
                 (broker, account_id, client_order_id, symbol, side, quantity)
                 VALUES (?,?,?,?,?,?)
-            """, (order.broker.upper(), order.account_id, order.client_order_id,
-                  order.symbol.upper(), order.side.upper(), order.quantity))
+                ON CONFLICT (broker, account_id, client_order_id) DO NOTHING
+            """, expected)
+            existing = db.execute("""
+                SELECT broker, account_id, client_order_id, symbol, side, quantity
+                FROM pending_orders
+                WHERE broker=? AND account_id=? AND client_order_id=?
+            """, (broker, account_id, client_order_id)).fetchone()
+            if existing is None or (
+                existing[:5] != expected[:5]
+                or not math.isclose(float(existing[5]), quantity, rel_tol=1e-12, abs_tol=0.0)
+            ):
+                raise ValueError(
+                    "pending order id already exists with different immutable order details"
+                )
             db.commit()
+        except Exception:
+            db.rollback()
+            raise
         finally:
             self._close(db)
 
