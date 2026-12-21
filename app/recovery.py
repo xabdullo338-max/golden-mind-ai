@@ -66,7 +66,6 @@ class BrokerRecovery:
 
         adapter = managed.adapter
         self._phase[account_id] = RecoveryPhase.RECONCILING
-        recovery_confirmed = False
         if self.execution_coordinator is not None and hasattr(self.execution_coordinator, "begin_recovery"):
             self.execution_coordinator.begin_recovery(account_id)
         try:
@@ -198,7 +197,6 @@ class BrokerRecovery:
                     reason="broker balances, positions, orders and executions reconciled",
                 )
             self._phase[account_id] = RecoveryPhase.CONFIRMED
-            recovery_confirmed = True
             return RecoveryResult(
                 account_id,
                 balances,
@@ -232,8 +230,12 @@ class BrokerRecovery:
 
         finally:
             if self.execution_coordinator is not None and hasattr(self.execution_coordinator, "end_recovery"):
+                # Broker events received during the snapshot are still
+                # authoritative. Apply them even when the snapshot failed;
+                # the account remains unconfirmed/frozen, so new orders stay
+                # blocked while lifecycle and fill state are not silently lost.
                 await self.execution_coordinator.end_recovery(
-                    account_id, flush_deferred=recovery_confirmed
+                    account_id, flush_deferred=True
                 )
 
     @staticmethod
