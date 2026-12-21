@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
@@ -26,7 +26,7 @@ class RecoveryResult:
     broker_open_orders: list[dict[str, Any]]
     confirmed: bool
     reason: str = ""
-    broker_executions: list[dict[str, Any]] = None
+    broker_executions: list[dict[str, Any]] = field(default_factory=list)
 
 
 class BrokerRecovery:
