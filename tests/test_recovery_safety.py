@@ -7,7 +7,7 @@ from app.execution_coordinator import ExecutionCoordinator
 from app.event_bus import EventBus
 from app.execution_ledger import ExecutionLedger
 from app.journal import TradingJournal
-from app.order_lifecycle import OrderLifecycle
+from app.order_lifecycle import OrderLifecycle, OrderStatus, OrderUpdate
 from app.portfolio_state import PortfolioStateManager
 from app.position_engine import PositionEngine
 from app.recovery import BrokerRecovery, RecoveryPhase
@@ -437,3 +437,62 @@ def test_recovery_does_not_accept_unowned_manual_oco():
     ok, reason = BrokerRecovery._validate_protective_oco_state(positions, protective)
     assert ok is False
     assert reason == "active protective OCO missing for BTCUSDT"
+
+
+@pytest.mark.asyncio
+async def test_failed_recovery_does_not_drop_authoritative_websocket_fill():
+    import asyncio
+
+    class FailingAfterSignalAdapter(RecoveryAdapter):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release_failure = asyncio.Event()
+
+        async def get_balance(self):
+            self.started.set()
+            await self.release_failure.wait()
+            raise RuntimeError("broker snapshot unavailable")
+
+    adapter = FailingAfterSignalAdapter()
+    accounts = AccountManager()
+    accounts.register(adapter)
+    state = PortfolioStateManager()
+    positions = PositionEngine()
+    lifecycle = OrderLifecycle()
+    coordinator = ExecutionCoordinator(
+        lifecycle,
+        TradingJournal(":memory:"),
+        EventBus(),
+        positions=positions,
+        execution_ledger=ExecutionLedger(),
+    )
+    recovery = BrokerRecovery(
+        accounts,
+        state,
+        DummyJournal(),
+        positions=positions,
+        lifecycle=lifecycle,
+        execution_coordinator=coordinator,
+    )
+
+    task = asyncio.create_task(recovery.recover_account("A"))
+    await asyncio.wait_for(adapter.started.wait(), 1.0)
+    update = OrderUpdate(
+        broker="TEST",
+        account_id="A",
+        client_order_id="ws-fill-during-failed-recovery",
+        status=OrderStatus.FILLED,
+        symbol="BTCUSDT",
+        side="BUY",
+        executed_quantity=0.01,
+        average_price=50000.0,
+    )
+    await coordinator.broker_update(update)
+    adapter.release_failure.set()
+    result = await task
+
+    assert result.confirmed is False
+    assert state.is_confirmed("A") is False
+    assert lifecycle.get(update.client_order_id, "A", "TEST") is not None
+    assert positions.get("A", "BTCUSDT").quantity == pytest.approx(0.01)
