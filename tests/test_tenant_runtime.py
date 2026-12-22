@@ -309,3 +309,19 @@ async def test_sync_hydrates_persisted_per_account_risk_profiles():
     assert registry.snapshot(
         "persisted-risk", tenant_id="tenant-persisted", owner_username="alice"
     )["risk_config"] == profile.__dict__
+
+@pytest.mark.parametrize(
+    "counter",
+    ["open_positions", "consecutive_losses", "trades_last_hour"],
+)
+@pytest.mark.parametrize("invalid", [-1, True, 1.5])
+def test_tenant_risk_profile_rejects_invalid_order_counters(counter, invalid):
+    from app.tenant_runtime import TenantRiskConfig
+
+    profile = TenantRiskConfig()
+    allowed, reason = profile.validate_order(
+        balance=1000, notional=100, **{counter: invalid}
+    )
+    assert allowed is False
+    assert reason == "Risk counters must be non-negative integers"
+
