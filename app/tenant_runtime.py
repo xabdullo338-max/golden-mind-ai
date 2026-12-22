@@ -72,6 +72,12 @@ class TenantRiskConfig:
         values = (balance, notional, current_exposure_pct, daily_loss_pct)
         if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in values):
             return False, "Risk inputs must be finite numbers"
+        counters = (open_positions, consecutive_losses, trades_last_hour)
+        if any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+            for value in counters
+        ):
+            return False, "Risk counters must be non-negative integers"
         if balance <= 0 or notional <= 0 or current_exposure_pct < 0 or daily_loss_pct < 0:
             return False, "Invalid balance, order notional, or risk state"
         if notional > balance * self.max_position_pct / 100.0:
