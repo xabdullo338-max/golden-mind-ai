@@ -76,4 +76,4 @@ After a broker WebSocket disconnect, the account is marked unconfirmed. Reconcil
 
 ## Product and design documentation
 
-The complete 25-document product, architecture, security, trading, operations and UI design specification is available at [`docs/GOLDEN_MIND_AI_25_DOCUMENTS.md`](docs/GOLDEN_MIND_AI_25_DOCUMENTS.md). It includes the full Web screen inventory and Android screen inventory, shared design tokens, acceptance criteria and release-state caveats.
+The complete 25-document product, architecture, security, trading, operations and UI design specification is available in the [25-document master pack](docs/GOLDEN_MIND_AI_25_DOCUMENTS.md) and the [individual document index](docs/product-pack/README.md). It includes the full Web screen inventory and Android screen inventory, shared design tokens, acceptance criteria and release-state caveats.
