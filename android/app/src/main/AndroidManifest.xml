@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <application android:usesCleartextTraffic="true" android:allowBackup="false" android:label="Golden Mind AI" android:supportsRtl="true" android:theme="@style/Theme.GoldenMindAI">
+    <application android:usesCleartextTraffic="false" android:allowBackup="false" android:label="Golden Mind AI" android:supportsRtl="true" android:theme="@style/Theme.GoldenMindAI">
         <service
             android:name=".ScalpingForegroundService"
             android:exported="false"

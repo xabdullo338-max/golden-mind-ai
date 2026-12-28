@@ -28,6 +28,7 @@ from .live_strategy import LiveStrategyRunner
 from .strategy_engine import AdaptiveEnsembleStrategy, Candle
 from .storage import data_path
 from .market_intelligence import MarketIntelligenceService
+from .capital_allocation import CapitalAllocationBook
 
 settings = Settings()
 accounts = AccountManager()
@@ -43,6 +44,7 @@ pending_orders = PendingOrderStore()
 event_bus = EventBus()
 emergency = EmergencySafetySystem(accounts, kill_switch, event_bus)
 journal = TradingJournal(data_path("golden_mind_ai.db"))
+capital_allocation = CapitalAllocationBook(data_path("capital_allocation.db"))
 
 risk_engine = RiskEngine(
     max_risk_per_trade_pct=settings.max_risk_per_trade_pct,
@@ -85,6 +87,7 @@ order_router = OrderRouter(
     emergency=emergency,
     pending_orders=pending_orders,
     circuit_breaker=execution_circuit,
+    capital_allocation=capital_allocation,
 )
 
 runtime = None
@@ -158,6 +161,12 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Golden Mind AI", version="1.0.0", lifespan=lifespan)
+
+
+class CapitalAllocationIn(BaseModel):
+    allocation_amount: float | None = Field(default=None, gt=0)
+    allocation_pct: float | None = Field(default=None, gt=0, le=100)
+    confirm_change: bool = False
 
 
 class OrderIn(BaseModel):
@@ -303,6 +312,52 @@ async def portfolio(_: dict = Depends(require_scope("read"))):
         "confirmed": state.confirmed,
     }
 
+
+def _has_capital_allocation(account_id: str) -> bool:
+    try:
+        capital_allocation.snapshot(account_id)
+        return True
+    except KeyError:
+        return False
+
+
+@app.get("/capital-allocation")
+async def get_capital_allocation(_: dict = Depends(require_scope("read"))):
+    try:
+        snapshot = capital_allocation.snapshot(settings.binance_account_id)
+    except KeyError:
+        return {"configured": False, "account_id": settings.binance_account_id}
+    return {"configured": True, **snapshot.__dict__}
+
+
+@app.post("/capital-allocation")
+async def set_capital_allocation(
+    payload: CapitalAllocationIn,
+    _: dict = Depends(require_scope("admin")),
+):
+    state = portfolio_state.get(settings.binance_account_id)
+    if state is None or not state.confirmed:
+        raise HTTPException(status_code=409, detail="Binance account must be reconciled before allocating capital")
+    prices = market_data.price_map("BINANCE")
+    snapshot = risk_snapshot_provider.build(state, prices=prices)
+    if snapshot is None or snapshot.equity <= 0:
+        raise HTTPException(status_code=409, detail="Verified account equity is unavailable")
+    if (payload.allocation_amount is None) == (payload.allocation_pct is None):
+        raise HTTPException(status_code=422, detail="Provide exactly one of allocation_amount or allocation_pct")
+    try:
+        result = capital_allocation.configure(
+            settings.binance_account_id,
+            snapshot.equity,
+            allocation_amount=payload.allocation_amount,
+            allocation_pct=payload.allocation_pct,
+            confirmed=payload.confirm_change,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail="Existing allocation change requires confirm_change=true") from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"configured": True, **result.__dict__}
+
 @app.get("/risk/snapshot")
 async def risk_snapshot(_: dict = Depends(require_scope("read"))):
     state = portfolio_state.get(settings.binance_account_id)
@@ -321,6 +376,7 @@ async def risk_snapshot(_: dict = Depends(require_scope("read"))):
         "daily_start_equity": snapshot.daily_start_equity,
         "daily_loss_pct": snapshot.daily_loss_pct,
         "open_positions": snapshot.open_positions,
+        "capital_allocation": capital_allocation.snapshot(snapshot.account_id).__dict__ if _has_capital_allocation(snapshot.account_id) else None,
         "limits": {
             "risk_per_trade_pct": risk_engine.max_risk_per_trade_pct,
             "daily_loss_pct": risk_engine.max_daily_loss_pct,

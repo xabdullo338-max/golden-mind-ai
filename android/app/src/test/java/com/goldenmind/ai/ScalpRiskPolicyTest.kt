@@ -36,15 +36,14 @@ class ScalpRiskPolicyTest {
     }
 
     @Test
-    fun fourConsecutiveLossesPauseNewEntries() {
+    fun fourConsecutiveLossesPauseForNinetySecondsThenRecover() {
         val policy = ScalpRiskPolicy()
-        repeat(4) { policy.onClosedTrade(-0.10) }
+        val now = utcMillis("2026-12-12T10:00:00Z")
+        repeat(4) { policy.onClosedTrade(-0.10, now + it) }
         assertEquals(4, policy.consecutiveLossCount())
-        assertNotNull(policy.entryBlockReason(300.0, 0.0, 0, false))
-
-        policy.onClosedTrade(0.20)
+        assertNotNull(policy.entryBlockReason(300.0, 0.0, 0, false, now + 10))
+        assertNull(policy.entryBlockReason(300.0, 0.0, 0, false, now + 90_010))
         assertEquals(0, policy.consecutiveLossCount())
-        assertNull(policy.entryBlockReason(300.0, 0.0, 0, false))
     }
 
     @Test
@@ -63,9 +62,9 @@ class ScalpRiskPolicyTest {
     }
 
     @Test
-    fun maxFivePositionsAndDuplicateSymbolAreBlocked() {
+    fun maxFifteenPositionsAndDuplicateSymbolAreBlocked() {
         val policy = ScalpRiskPolicy()
-        assertNotNull(policy.entryBlockReason(300.0, 0.0, 5, false))
+        assertNotNull(policy.entryBlockReason(300.0, 0.0, 15, false))
         assertNotNull(policy.entryBlockReason(300.0, 0.0, 1, true))
     }
 }
